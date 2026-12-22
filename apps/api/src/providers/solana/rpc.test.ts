@@ -297,22 +297,79 @@ describe("createSolanaSender", () => {
     ["one no node has seen", null, null],
   ])("reads the status of %s, among recent transactions", async (_, status, expected) => {
     const { sender, payloads } = fakeSenderServer({
-      result: { context: { slot: 1 }, value: [status] },
+      result: { context: { slot: 412 }, value: [status] },
     });
-    expect<unknown>(await sender.getSignatureStatus(SIGNATURE)).toEqual(expected);
+    expect<unknown>(await sender.getSignatureStatuses([SIGNATURE])).toEqual({
+      slot: 412n,
+      statuses: [expected],
+    });
     expect(payloads[0]).toMatchObject({
       method: "getSignatureStatuses",
       params: [[SIGNATURE], { searchTransactionHistory: false }],
     });
   });
 
-  test("reads the block height at 'confirmed'", async () => {
-    const { sender, payloads } = fakeSenderServer({ result: 300_000_123 });
-    expect(await sender.getBlockHeight()).toBe(300_000_123n);
+  // Matching answers to the wrong trades would tell people the wrong end.
+  test("refuses statuses that don't match the transactions asked about", async () => {
+    const { sender } = fakeSenderServer({ result: { context: { slot: 412 }, value: [null] } });
+    await expect(sender.getSignatureStatuses([SIGNATURE, SIGNATURE])).rejects.toThrow();
+  });
+
+  test("reads the newest confirmed block: its height and its slot, in one call", async () => {
+    const { sender, payloads } = fakeSenderServer({
+      result: {
+        absoluteSlot: 412_000_777,
+        blockHeight: 390_000_123,
+        epoch: 954,
+        slotIndex: 777,
+        slotsInEpoch: 432_000,
+        transactionCount: 1,
+      },
+    });
+    expect(await sender.getNewestBlock()).toEqual({ height: 390_000_123n, slot: 412_000_777n });
     expect(payloads[0]).toMatchObject({
-      method: "getBlockHeight",
+      method: "getEpochInfo",
       params: [{ commitment: "confirmed" }],
     });
+  });
+
+  test("reads a landed transaction's error and logs", async () => {
+    const logs = ["Program JUP6 failed: custom program error: 0x1771"];
+    const { sender, payloads } = fakeSenderServer({
+      result: {
+        slot: 1,
+        blockTime: 1,
+        transaction: {},
+        meta: { err: { InstructionError: [2, { Custom: 6001 }] }, logMessages: logs },
+      },
+    });
+    expect(await sender.getLanded(SIGNATURE)).toEqual({
+      error: { InstructionError: [2n, { Custom: 6001n }] },
+      logs,
+    });
+    expect(payloads[0]).toMatchObject({
+      method: "getTransaction",
+      params: [SIGNATURE, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
+    });
+  });
+
+  test("reads a transaction that succeeded, with no logs kept", async () => {
+    const { sender } = fakeSenderServer({ result: { meta: { err: null, logMessages: null } } });
+    expect(await sender.getLanded(SIGNATURE)).toEqual({ error: null, logs: [] });
+  });
+
+  test("finds nothing when the transaction never landed", async () => {
+    const { sender } = fakeSenderServer({ result: null });
+    expect(await sender.getLanded(SIGNATURE)).toBeNull();
+  });
+
+  // Reading either as "succeeded" or "never landed" would tell the person something untrue.
+  test.each<[string, unknown]>([
+    ["no result details", { meta: null }],
+    ["no error field", { meta: { logMessages: [] } }],
+  ])("refuses an answer with %s", async (_, result) => {
+    const { sender } = fakeSenderServer({ result });
+    await expect(sender.getLanded(SIGNATURE)).rejects.toThrow();
   });
 });
 

@@ -28,6 +28,8 @@ test("serves an OpenAPI 3.1 document with every route and the shared error shape
     "/v1/tokens/{mint}",
     "/v1/tokens/{mint}/candles",
     "/v1/swaps/quote",
+    "/v1/swaps/{id}/submit",
+    "/v1/swaps/{id}",
   ]);
   expect(Object.keys(document.components.schemas).sort()).toEqual([
     "Balance",
@@ -40,6 +42,8 @@ test("serves an OpenAPI 3.1 document with every route and the shared error shape
     "MeUpdate",
     "SwapQuote",
     "SwapQuoteRequest",
+    "SwapStatus",
+    "SwapSubmitRequest",
     "Token",
     "TokenDetail",
     "TokenList",
