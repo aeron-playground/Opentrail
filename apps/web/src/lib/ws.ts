@@ -124,7 +124,23 @@ export function startLiveConnection({
     });
   }
 
+  function disconnect() {
+    clearTimeout(retry);
+    socket?.close(NORMAL_CLOSE);
+    socket = null;
+  }
+
+  // `persisted` means the Back button brought back a kept page; a normal load is connected already.
+  function reconnectIfKept(event: PageTransitionEvent) {
+    if (event.persisted) {
+      connect();
+    }
+  }
+
   connect();
+  // Browsers keep a page you left for the Back button, and its connection would count as in use.
+  window.addEventListener("pagehide", disconnect);
+  window.addEventListener("pageshow", reconnectIfKept);
   return {
     subscribe(channel) {
       if (wanted.has(channel)) {
@@ -138,9 +154,9 @@ export function startLiveConnection({
     },
     stop() {
       stopped = true;
-      clearTimeout(retry);
-      socket?.close(NORMAL_CLOSE);
-      socket = null;
+      window.removeEventListener("pagehide", disconnect);
+      window.removeEventListener("pageshow", reconnectIfKept);
+      disconnect();
     },
   };
 }

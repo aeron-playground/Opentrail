@@ -6,7 +6,12 @@ import {
   type WsServerMessage,
 } from "@repo/shared/ws";
 import { fakeSockets } from "../test/fake-socket";
-import { type LiveConnectionOptions, reconnectDelay, startLiveConnection } from "./ws";
+import {
+  type LiveConnection,
+  type LiveConnectionOptions,
+  reconnectDelay,
+  startLiveConnection,
+} from "./ws";
 
 const URL = "ws://localhost:3001/v1/ws";
 const BALANCE_CHANGED: WsServerMessage = { v: 1, type: "balance.changed" };
@@ -18,6 +23,9 @@ const settle = async () => {
     await Promise.resolve();
   }
 };
+
+// Stopped after each test, so an old connection never answers a later test's page events.
+const started: LiveConnection[] = [];
 
 function setup(overrides: Partial<LiveConnectionOptions> = {}) {
   const fakes = fakeSockets();
@@ -32,6 +40,7 @@ function setup(overrides: Partial<LiveConnectionOptions> = {}) {
     random: () => 1,
     ...overrides,
   });
+  started.push(connection);
   return { connection, sockets: fakes.all, received, latest: fakes.latest };
 }
 
@@ -40,6 +49,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const connection of started.splice(0)) {
+    connection.stop();
+  }
   jest.useRealTimers();
 });
 
@@ -191,6 +203,70 @@ describe("startLiveConnection", () => {
     await settle();
 
     expect(latest().sent).toEqual([]);
+  });
+});
+
+describe("leaving the page", () => {
+  const leave = () => window.dispatchEvent(new Event("pagehide"));
+  // `persisted` is true when the browser kept the page for the Back button.
+  const show = (persisted: boolean) =>
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+
+  test("closes the connection, and doesn't retry while away", () => {
+    const { sockets, latest } = setup();
+    latest().opened();
+
+    leave();
+    latest().dropped(1000);
+    jest.advanceTimersByTime(WS_RECONNECT_MAX_MS);
+
+    expect(latest().closedWith).toBe(1000);
+    expect(sockets).toHaveLength(1);
+  });
+
+  test("cancels a retry that was waiting", () => {
+    const { sockets, latest } = setup();
+    latest().dropped();
+
+    leave();
+    jest.advanceTimersByTime(WS_RECONNECT_MAX_MS);
+
+    expect(sockets).toHaveLength(1);
+  });
+
+  test("signs in and subscribes again when the Back button brings the page back", async () => {
+    const { sockets, latest } = setup();
+    latest().opened();
+    await settle();
+
+    leave();
+    show(true);
+    expect(sockets).toHaveLength(2);
+    latest().opened();
+    await settle();
+
+    expect(latest().sent).toEqual([
+      { type: "auth", token: "a-token" },
+      { type: "subscribe", channel: "me" },
+    ]);
+  });
+
+  test("opens only one connection on a normal page load", () => {
+    const { sockets } = setup();
+
+    show(false);
+
+    expect(sockets).toHaveLength(1);
+  });
+
+  test("stays stopped when the page comes back", () => {
+    const { connection, sockets } = setup();
+
+    leave();
+    connection.stop();
+    show(true);
+
+    expect(sockets).toHaveLength(1);
   });
 });
 

@@ -136,6 +136,10 @@ When a connection drops, connect again:
 2. Sign in and subscribe again.
 3. Read your data again, since events sent while you were away aren't repeated.
 
+In a browser, close the connection on `pagehide`, and connect again on `pageshow` when
+`event.persisted` is true. Browsers can keep a page you left for the Back button, and its open
+connection still counts toward your limit.
+
 | Close code | What it means                                   | What to do                  |
 | ---------- | ----------------------------------------------- | --------------------------- |
 | 1001       | The server is restarting                        | Connect again               |
