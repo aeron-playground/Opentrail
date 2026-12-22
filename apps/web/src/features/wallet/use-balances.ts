@@ -14,9 +14,11 @@ export const BALANCE_POLL_MS = 5_000;
 export function useBalances({
   pollMs,
   mint,
+  enabled = true,
 }: {
   pollMs?: number;
   mint?: string;
+  enabled?: boolean;
 } = {}): UseQueryResult<Balances> {
   const api = useApi();
   const { status } = useAuth();
@@ -24,7 +26,7 @@ export function useBalances({
     // Under the same start, so a live update refreshes every balance on the screen.
     queryKey: mint === undefined ? BALANCES_QUERY_KEY : [...BALANCES_QUERY_KEY, mint],
     queryFn: async () => unwrap(await api.GET("/v1/me/balances", { params: { query: { mint } } })),
-    enabled: status === "signed-in",
+    enabled: status === "signed-in" && enabled,
     refetchInterval: pollMs ?? false,
   });
 }
