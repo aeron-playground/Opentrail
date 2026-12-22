@@ -1,6 +1,4 @@
-// Sends the trades people signed, and follows each one to its end (ADR 0006). One loop looks at
-// all of them each second, so the number of calls to Solana's server barely grows with the number
-// of trades. The database row is the truth; the live message only repeats it.
+// Sends the trades people signed, and follows each one to its end (ADR 0006).
 import { type Database, type SwapIntent, swapIntents } from "@repo/db";
 import type { Logger } from "@repo/server";
 import { WS_PROTOCOL_VERSION, type WsServerMessage } from "@repo/shared/ws";
@@ -29,10 +27,7 @@ const NEVER = -1_000;
 export type TxSender = {
   /** Starts the loop, and takes over every submitted trade that nobody follows. */
   start(): void;
-  /**
-   * Follows a submitted trade and records how it ends. With the signed transaction it also sends
-   * it, again and again until it lands or can't any more.
-   */
+  /** Records how a submitted trade ends. A signed one is also sent, until it lands or can't. */
   follow(intent: SwapIntent, signed: string | null): void;
   /** Ends the loop. Trades still on their way stay submitted, for the next process to take over. */
   stop(): Promise<void>;
@@ -98,6 +93,7 @@ export function createTxSender({
     }
   }
 
+  // Called after the row is saved: the database is the truth, and the live message repeats it.
   function announce(intent: SwapIntent) {
     const { status, ...view } = swapStatusView(intent);
     if (status !== "built") {
@@ -195,6 +191,7 @@ export function createTxSender({
     return { looks: true, run: () => lookInBlocks(trade) };
   }
 
+  // One call for all trades, so more trades barely mean more calls to Solana's server.
   async function checkAll() {
     // The ones looked at longest ago first, so each gets its turn.
     const all = [...trades.values()].sort((a, b) => a.lookedAt - b.lookedAt);

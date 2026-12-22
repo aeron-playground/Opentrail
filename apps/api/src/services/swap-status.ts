@@ -50,10 +50,7 @@ const KNOWN_FAILURES: { programs: string[]; code: number; reason: SwapFailureRea
 ];
 const FAILED_LINE = /^Program (\S+) failed: custom program error: 0x([0-9a-f]+)$/;
 
-/**
- * Why a trade that landed failed. The first program the logs call failed is where it started; the
- * programs that called it fail after it, with the same number. Anything unclear is "unknown".
- */
+/** Why a trade that landed failed. Anything unclear is "unknown". */
 export function failureReason({
   error,
   logs,
@@ -64,6 +61,7 @@ export function failureReason({
   if (typeof error === "object" && error !== null && "InsufficientFundsForRent" in error) {
     return "insufficient_sol";
   }
+  // The failure starts in the first one; the programs that called it then fail with its number.
   const first = logs.find((line) => /^Program \S+ failed: /.test(line));
   const [, program = "", code = ""] = first?.match(FAILED_LINE) ?? [];
   const known = KNOWN_FAILURES.find(

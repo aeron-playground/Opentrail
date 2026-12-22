@@ -1,5 +1,4 @@
-// Takes a signed trade back (ADR 0006): checks it's the one we built for this person, marks it as
-// submitted, and hands it to the sender. Also tells where a trade stands.
+// Checks a signed trade is the one we built for this person, then hands it to the sender (ADR 0006).
 import {
   type Database,
   postgresErrorCode,
