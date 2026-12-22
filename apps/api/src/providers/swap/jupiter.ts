@@ -1,5 +1,5 @@
 import { parseDecimal, pow10 } from "@repo/pnl";
-import { parseJsonKeepingNumbers, type RateLimit } from "@repo/server";
+import { parseJsonKeepingNumbers, type RateLimit, type RateLimitOptions } from "@repo/server";
 import { isSolanaAddress } from "@repo/solana";
 import { AccountRole, address, getBase64Encoder, type Instruction } from "@solana/kit";
 import { z } from "zod";
@@ -11,6 +11,8 @@ const KEYED_URL = "https://api.jup.ag";
 const KEYLESS_URL = "https://lite-api.jup.ag";
 // A person waits on the quote.
 const TIMEOUT_MS = 5_000;
+// After this long, "busy, try again" is a better answer than more waiting.
+const MAX_WAIT_MS = 2_000;
 
 const RAW_AMOUNT = z.string().regex(/^\d+$/);
 const WHOLE_NUMBER = z.string().regex(/^\d+$/);
@@ -68,17 +70,24 @@ export function createJupiterSwaps({
 
   // One call through the shared rate limit. `what` names it in errors, which never show the
   // address or the key.
-  async function call(path: string, what: string, init: RequestInit = {}): Promise<Response> {
+  async function call(
+    path: string,
+    what: string,
+    init: RequestInit = {},
+    limit: RateLimitOptions = {},
+  ): Promise<Response> {
     try {
       // Built inside the queue, so the timeout starts when the call does, not while it waits.
-      return await rateLimit(() =>
-        send(
-          new Request(`${base}${path}`, {
-            ...init,
-            headers: { ...headers, ...init.headers },
-            signal: AbortSignal.timeout(TIMEOUT_MS),
-          }),
-        ),
+      return await rateLimit(
+        () =>
+          send(
+            new Request(`${base}${path}`, {
+              ...init,
+              headers: { ...headers, ...init.headers },
+              signal: AbortSignal.timeout(TIMEOUT_MS),
+            }),
+          ),
+        limit,
       );
     } catch (error) {
       const name = error instanceof Error ? error.name : "Error";
@@ -107,7 +116,13 @@ export function createJupiterSwaps({
         slippageBps: String(request.slippageBps),
         maxAccounts: String(request.maxAccounts),
       });
-      const quoteResponse = await call(`/swap/v1/quote?${query}`, "the quote");
+      // Only this first call may be refused: once there is a route, its instructions always follow.
+      const quoteResponse = await call(
+        `/swap/v1/quote?${query}`,
+        "the quote",
+        {},
+        { maxWaitMs: MAX_WAIT_MS },
+      );
       // Kept as text: it goes back to Jupiter exactly as it came.
       const quoteText = await quoteResponse.text();
       if (!quoteResponse.ok) {
