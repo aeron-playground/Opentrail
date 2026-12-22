@@ -1,6 +1,6 @@
 // Swap quotes (ADR 0006, ADR 0019): checks a trade, asks the swap provider for a route, builds one
 // transaction with our compute budget and fee, simulates it, and saves it as an intent the person
-// can sign for the next 45 seconds. Nothing here signs or sends anything.
+// can sign for the next 20 seconds. Nothing here signs or sends anything.
 import { type Database, type SwapSide, swapIntents, tokens } from "@repo/db";
 import { marketValue } from "@repo/pnl";
 import { AppError } from "@repo/server";
@@ -19,8 +19,8 @@ import { type SwapProvider, SwapProviderError, type SwapRoute } from "../provide
 import { buyFee, type FeeSettings, sellFee } from "./fees";
 import type { PriceReader } from "./prices";
 
-// How long the person has to sign: blockhashes last 60–90 s, so this leaves time to send.
-export const QUOTE_TTL_MS = 45_000;
+// How long the person has to sign: a blockhash lasts about 31 s, so this leaves 11 s to land.
+export const QUOTE_TTL_MS = 20_000;
 // Asked in this order: fewer accounts make a smaller transaction (ADR 0019).
 export const MAX_ACCOUNTS_STEPS = [54, 40, 30] as const;
 // At or above it, the person must confirm a second time.
@@ -180,7 +180,7 @@ export function createSwapService({
         mint: USDC.mint,
         tokenProgram: "spl-token",
       });
-      const lifetime = await solana.getLatestBlockhash();
+      const draftLifetime = await solana.getLatestBlockhash();
 
       // The first route whose transaction fits; the compute budget doesn't change the size.
       let chosen: Chosen | null = null;
@@ -201,7 +201,7 @@ export function createSwapService({
           fee: feeInstruction,
           parts: candidate.parts,
           payer,
-          lifetime,
+          lifetime: draftLifetime,
           lookupTables,
         };
         const draft = await buildSwapTransaction({
@@ -230,12 +230,15 @@ export function createSwapService({
         paidMedian(recentFees),
         limits.maxPriorityFeeMicroLamports,
       );
+      // Read last: finding and simulating the route took time the person should have to sign.
+      const lifetime = await solana.getLatestBlockhash();
       const built = await buildSwapTransaction({
         ...chosen.plan,
+        lifetime,
         computeUnitLimit,
         priorityMicroLamports,
       });
-      // Only the compute budget changed, and it has a fixed size.
+      // Only the compute budget and the blockhash changed, and both have a fixed size.
       if (!built.fits) {
         throw new AppError("QUOTE_UNAVAILABLE");
       }
