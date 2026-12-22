@@ -10,7 +10,8 @@ import {
 import { z } from "zod";
 import type {
   LandedTransaction,
-  SignatureStatus,
+  NewestBlock,
+  SignatureStatuses,
   Simulation,
   SolanaReader,
   SolanaSender,
@@ -93,19 +94,27 @@ export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
     },
 
-    async getSignatureStatus(sig): Promise<SignatureStatus | null> {
-      const { value } = await rpc
+    async getSignatureStatuses(signatures): Promise<SignatureStatuses> {
+      const { context, value } = await rpc
         // Recent transactions only: a trade lands within about 30 seconds, or never.
-        .getSignatureStatuses([signature(sig)], { searchTransactionHistory: false })
+        .getSignatureStatuses(signatures.map(signature), { searchTransactionHistory: false })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
-      const status = SignatureStatusSchema.parse(value[0] ?? null);
-      return status && { confirmationStatus: status.confirmationStatus, error: status.err ?? null };
+      // One answer for each, or they can't be matched to the right trades.
+      const statuses = z.array(SignatureStatusSchema).length(signatures.length).parse(value);
+      return {
+        slot: context.slot,
+        statuses: statuses.map(
+          (status) =>
+            status && { confirmationStatus: status.confirmationStatus, error: status.err ?? null },
+        ),
+      };
     },
 
-    async getBlockHeight() {
-      return rpc
-        .getBlockHeight({ commitment: COMMITMENT })
+    async getNewestBlock(): Promise<NewestBlock> {
+      const { blockHeight, absoluteSlot } = await rpc
+        .getEpochInfo({ commitment: COMMITMENT })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
+      return { height: blockHeight, slot: absoluteSlot };
     },
 
     async getLanded(sig): Promise<LandedTransaction | null> {

@@ -1,5 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbHandle, type NewSwapIntent, type SwapIntent, swapIntents, users } from "@repo/db";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  type Database,
+  type DbHandle,
+  type NewSwapIntent,
+  type SwapIntent,
+  swapIntents,
+  users,
+} from "@repo/db";
 import { createTestDb } from "@repo/db/testing";
 import { SOL, USDC } from "@repo/solana";
 import { eq } from "drizzle-orm";
@@ -8,7 +15,10 @@ import type { SignatureStatus } from "../providers/solana/types";
 import { capturedLogger, type SignedTrade, signedTrade } from "../testing";
 import { createTxSender, type TxSender } from "./tx-sender";
 
+// A trade can land up to this height. The block after it is far along in slots, as on mainnet.
 const LAST_BLOCK = 1_000n;
+const IN_TIME = { height: LAST_BLOCK, slot: 5_000n };
+const TOO_LATE = { height: LAST_BLOCK + 1n, slot: 5_001n };
 const PRICE_MOVED = { InstructionError: [3n, { Custom: 6001n }] };
 const PRICE_MOVED_LOGS = [
   "Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 failed: custom program error: 0x1771",
@@ -34,6 +44,27 @@ afterAll(async () => {
   await handle.close();
 });
 
+function newSender(overrides: { db?: Database; sendsPerSecond?: number } = {}) {
+  const { logger, lines } = capturedLogger();
+  logged = lines;
+  return createTxSender({
+    db: handle.db,
+    solana,
+    logger,
+    sendsPerSecond: 100,
+    publish: (to, message) => {
+      if (message.type !== "swap.status") throw new Error(`unexpected ${message.type}`);
+      published.push({ userId: to, status: message.status, reason: message.reason });
+    },
+    wait: (ms) =>
+      new Promise((resolve) => {
+        waits.push(ms);
+        waiting.push(resolve);
+      }),
+    ...overrides,
+  });
+}
+
 beforeEach(async () => {
   await handle.db.delete(swapIntents);
   await handle.db.delete(users);
@@ -44,26 +75,14 @@ beforeEach(async () => {
   if (!user) throw new Error("insert returned no row");
   userId = user.id;
   solana = createFakeSolanaSender();
+  solana.setNewestBlock(IN_TIME);
   published = [];
   waiting = [];
   waits = [];
-  const { logger, lines } = capturedLogger();
-  logged = lines;
-  sender = createTxSender({
-    db: handle.db,
-    solana,
-    logger,
-    publish: (to, message) => {
-      if (message.type !== "swap.status") throw new Error(`unexpected ${message.type}`);
-      published.push({ userId: to, status: message.status, reason: message.reason });
-    },
-    wait: (ms) =>
-      new Promise((resolve) => {
-        waits.push(ms);
-        waiting.push(resolve);
-      }),
-  });
+  sender = newSender();
 });
+
+afterEach(() => sender.stop());
 
 async function until(check: () => boolean | Promise<boolean>) {
   for (let tries = 0; tries < 400; tries += 1) {
@@ -72,7 +91,7 @@ async function until(check: () => boolean | Promise<boolean>) {
   }
   throw new Error("waited too long");
 }
-// Lets the sender finish its look, then moves the clock to its next one, `count` times.
+// Lets the sender finish its turn, then moves the clock to the next one, `count` times.
 async function turns(count: number) {
   for (let i = 0; i < count; i += 1) {
     await until(() => waiting.length > 0);
@@ -80,20 +99,16 @@ async function turns(count: number) {
   }
   await until(() => waiting.length > 0);
 }
-const lastTurn = async () => {
-  await until(() => waiting.length > 0);
-  waiting.shift()?.();
-};
+async function started() {
+  sender.start();
+  await turns(0);
+}
 const row = async (id: string) => {
   const [found] = await handle.db.select().from(swapIntents).where(eq(swapIntents.id, id));
   if (!found) throw new Error("the trade is gone");
   return found;
 };
-const ended = async (id: string) => {
-  await until(async () => (await row(id)).status !== "submitted");
-  await until(() => published.some(({ status }) => status !== "submitted"));
-  return row(id);
-};
+const statusOf = async (id: string) => (await row(id)).status;
 
 async function submitted(overrides: Partial<NewSwapIntent> = {}): Promise<SwapIntent> {
   const [intent] = await handle.db
@@ -127,9 +142,9 @@ const at = (
 
 describe("sending", () => {
   test("sends at once, then every 2 seconds, and stops when confirmed", async () => {
+    await started();
     const intent = await submitted();
     sender.follow(intent, trade.signed);
-    await turns(0);
     expect(solana.sent).toEqual([trade.signed]);
     await turns(1);
     expect(solana.sent).toHaveLength(1);
@@ -137,12 +152,12 @@ describe("sending", () => {
     expect(solana.sent).toHaveLength(2);
 
     solana.statusWith(() => at("confirmed"));
-    await lastTurn();
-    const done = await ended(intent.id);
+    await turns(3);
+    const done = await row(intent.id);
     expect(done).toMatchObject({ status: "confirmed", errorCode: null, errorDetail: null });
     expect(done.finishedAt).toBeInstanceOf(Date);
     expect(solana.sent).toHaveLength(2);
-    expect(waits).toEqual([1_000, 1_000, 1_000]);
+    expect(new Set(waits)).toEqual(new Set([1_000]));
     expect(published).toEqual([
       { userId, status: "submitted", reason: null },
       { userId, status: "confirmed", reason: null },
@@ -150,6 +165,7 @@ describe("sending", () => {
   });
 
   test("keeps sending after a send fails", async () => {
+    await started();
     solana.failSends(new Error("connection reset"));
     sender.follow(await submitted(), trade.signed);
     await turns(1);
@@ -158,27 +174,59 @@ describe("sending", () => {
     expect(solana.sent).toHaveLength(2);
   });
 
+  test("keeps sending while the newest block can't be read", async () => {
+    await started();
+    const intent = await submitted();
+    solana.failNewestBlock(new Error("429"));
+    sender.follow(intent, trade.signed);
+    await turns(8);
+    expect(solana.sent).toHaveLength(5);
+    expect(await statusOf(intent.id)).toBe("submitted");
+  });
+
   test("follows a trade once, however often it's asked", async () => {
+    await started();
     const intent = await submitted();
     sender.follow(intent, trade.signed);
     sender.follow(intent, trade.signed);
-    await turns(0);
+    await turns(1);
     expect(solana.sent).toHaveLength(1);
+    expect(solana.statusReads).toEqual([[trade.signature]]);
+  });
+
+  test("within the limit, a new trade goes first and the others take turns", async () => {
+    sender = newSender({ sendsPerSecond: 1 });
+    await started();
+    const [a, b, c] = [trade, await signedTrade(), await signedTrade()];
+    const follow = async ({ signature, signed }: SignedTrade) =>
+      sender.follow(await submitted({ signature }), signed);
+    const names = new Map<string, string>([
+      [a.signed, "a"],
+      [b.signed, "b"],
+      [c.signed, "c"],
+    ]);
+    await follow(a);
+    await follow(b);
+    await turns(1);
+    await follow(c);
+    await turns(5);
+    expect(solana.sent.map((signed) => names.get(signed)).join("")).toBe("abcabca");
   });
 });
 
 describe("how a trade ends", () => {
+  beforeEach(started);
+
   test("waits while the trade is only processed, even past its last block", async () => {
     const intent = await submitted();
     solana.statusWith(() => at("processed"));
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     sender.follow(intent, trade.signed);
     await turns(8);
-    expect((await row(intent.id)).status).toBe("submitted");
-
+    expect(await statusOf(intent.id)).toBe("submitted");
     solana.statusWith(() => at("finalized"));
-    await lastTurn();
-    expect((await ended(intent.id)).status).toBe("confirmed");
+    await turns(1);
+    expect(await statusOf(intent.id)).toBe("confirmed");
   });
 
   test("records a failure with its reason and Solana's error", async () => {
@@ -186,7 +234,8 @@ describe("how a trade ends", () => {
     solana.statusWith(() => at("confirmed", PRICE_MOVED));
     solana.landWith(() => ({ error: PRICE_MOVED, logs: PRICE_MOVED_LOGS }));
     sender.follow(intent, trade.signed);
-    expect(await ended(intent.id)).toMatchObject({
+    await turns(1);
+    expect(await row(intent.id)).toMatchObject({
       status: "failed",
       errorCode: "slippage",
       errorDetail: '{"InstructionError":["3",{"Custom":"6001"}]}',
@@ -203,11 +252,11 @@ describe("how a trade ends", () => {
       throw new Error("not there yet");
     });
     sender.follow(intent, trade.signed);
+    await turns(4);
+    expect([looks, await statusOf(intent.id)]).toEqual([2, "submitted"]);
     await turns(1);
-    expect((await row(intent.id)).status).toBe("submitted");
-    await lastTurn();
-    expect(await ended(intent.id)).toMatchObject({ status: "failed", errorCode: "unknown" });
     expect(looks).toBe(3);
+    expect(await row(intent.id)).toMatchObject({ status: "failed", errorCode: "unknown" });
   });
 
   test("expires only after two empty looks past the last block", async () => {
@@ -217,109 +266,179 @@ describe("how a trade ends", () => {
       looks += 1;
       return null;
     });
-    solana.setBlockHeight(LAST_BLOCK);
     sender.follow(intent, trade.signed);
     await turns(3);
     // In its last block it can still land.
     expect([looks, solana.sent.length]).toEqual([0, 2]);
 
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     await turns(2);
-    expect([looks, solana.sent.length]).toEqual([1, 2]);
-    expect((await row(intent.id)).status).toBe("submitted");
-    await lastTurn();
-    expect((await ended(intent.id)).status).toBe("expired");
-    expect([looks, solana.sent.length]).toEqual([2, 2]);
+    expect([looks, solana.sent.length, await statusOf(intent.id)]).toEqual([1, 2, "submitted"]);
+    await turns(1);
+    expect([looks, solana.sent.length, await statusOf(intent.id)]).toEqual([2, 2, "expired"]);
     expect(published.at(-1)).toEqual({ userId, status: "expired", reason: null });
+  });
+
+  test("doesn't believe a server that hasn't read past the last block yet", async () => {
+    const intent = await submitted();
+    solana.setNewestBlock(TOO_LATE);
+    solana.setStatusSlot(TOO_LATE.slot - 1n);
+    sender.follow(intent, trade.signed);
+    await turns(30);
+    expect(await statusOf(intent.id)).toBe("submitted");
+
+    // It catches up, and the trade was there all along.
+    solana.setStatusSlot(TOO_LATE.slot);
+    solana.statusWith(() => at("confirmed"));
+    await turns(1);
+    expect(await statusOf(intent.id)).toBe("confirmed");
   });
 
   test("finds a trade that landed in the last block, on the second look", async () => {
     const intent = await submitted();
     let looks = 0;
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     solana.landWith(() => {
       looks += 1;
       return looks === 1 ? null : { error: null, logs: [] };
     });
     sender.follow(intent, trade.signed);
-    await turns(3);
-    await lastTurn();
-    expect((await ended(intent.id)).status).toBe("confirmed");
+    await turns(4);
+    expect(await statusOf(intent.id)).toBe("confirmed");
   });
 
   test("finds one that landed and failed, too", async () => {
     const intent = await submitted();
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     solana.landWith(() => ({ error: PRICE_MOVED, logs: PRICE_MOVED_LOGS }));
     sender.follow(intent, trade.signed);
-    await turns(1);
-    await lastTurn();
-    expect(await ended(intent.id)).toMatchObject({ status: "failed", errorCode: "slippage" });
+    await turns(2);
+    expect(await row(intent.id)).toMatchObject({ status: "failed", errorCode: "slippage" });
   });
 
   test("never moves a finished trade back, and publishes its real end", async () => {
     const intent = await submitted();
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     sender.follow(intent, null);
-    await turns(1);
+    await turns(3);
     await handle.db
       .update(swapIntents)
       .set({ status: "confirmed" })
       .where(eq(swapIntents.id, intent.id));
-    await lastTurn();
-    await until(() => published.length > 0);
-    expect((await row(intent.id)).status).toBe("confirmed");
+    await turns(1);
+    expect(await statusOf(intent.id)).toBe("confirmed");
     expect(published).toEqual([{ userId, status: "confirmed", reason: null }]);
   });
 });
 
 describe("when Solana's server is in trouble", () => {
+  beforeEach(started);
+
   test("keeps following, says so once in the log, and never guesses an end", async () => {
     const intent = await submitted();
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     solana.statusWith(() => {
       throw new Error("429");
     });
     sender.follow(intent, trade.signed);
     await turns(9);
-    expect((await row(intent.id)).status).toBe("submitted");
+    expect(await statusOf(intent.id)).toBe("submitted");
     expect(logged.filter(({ level }) => level === "warn")).toHaveLength(1);
 
     solana.statusWith(() => at("confirmed"));
-    await lastTurn();
-    expect((await ended(intent.id)).status).toBe("confirmed");
+    await turns(1);
+    expect(await statusOf(intent.id)).toBe("confirmed");
   });
 
-  test("looks less often after two minutes", async () => {
-    solana.statusWith(() => {
-      throw new Error("down");
+  test("a failed look in the blocks doesn't count as an empty one", async () => {
+    const intent = await submitted();
+    solana.setNewestBlock(TOO_LATE);
+    solana.landWith(() => {
+      throw new Error("429");
     });
-    sender.follow(await submitted(), null);
-    await turns(121);
-    expect(waits.slice(118)).toEqual([1_000, 1_000, 15_000, 15_000]);
+    sender.follow(intent, trade.signed);
+    await turns(12);
+    expect(await statusOf(intent.id)).toBe("submitted");
+  });
+
+  test("an unknown newest block doesn't count as past the last one", async () => {
+    const intent = await submitted();
+    solana.failNewestBlock(new Error("429"));
+    sender.follow(intent, trade.signed);
+    await turns(12);
+    expect(await statusOf(intent.id)).toBe("submitted");
+  });
+
+  test("one trade's trouble doesn't hold up another", async () => {
+    const stuck = await submitted({ signature: "stuck" });
+    const fine = await submitted({ signature: "fine" });
+    solana.setNewestBlock(TOO_LATE);
+    solana.landWith((signature) => {
+      if (signature === "stuck") throw new Error("unreadable");
+      return { error: null, logs: [] };
+    });
+    sender.follow(stuck, null);
+    sender.follow(fine, null);
+    await turns(2);
+    expect([await statusOf(stuck.id), await statusOf(fine.id)]).toEqual(["submitted", "confirmed"]);
   });
 });
 
-describe("restarts", () => {
-  test("resume follows every submitted trade, whatever its age, without sending", async () => {
+describe("trades nobody follows", () => {
+  test("at start, takes every submitted trade, whatever its age, without sending it", async () => {
     const hoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
     const recent = await submitted({ signature: "recent" });
     const old = await submitted({ signature: "old", submittedAt: hoursAgo });
     await submitted({ signature: null, status: "built" });
     await submitted({ signature: "done", status: "confirmed" });
-    solana.setBlockHeight(LAST_BLOCK + 1n);
+    solana.setNewestBlock(TOO_LATE);
     solana.landWith((signature) => (signature === "old" ? { error: null, logs: [] } : null));
 
-    expect(await sender.resume()).toBe(2);
-    await until(async () => (await row(old.id)).status === "confirmed");
-    await turns(1);
-    await lastTurn();
-    await until(async () => (await row(recent.id)).status === "expired");
+    await started();
+    expect(solana.statusReads[0]?.toSorted()).toEqual(["old", "recent"]);
+    await turns(4);
+    expect([await statusOf(old.id), await statusOf(recent.id)]).toEqual(["confirmed", "expired"]);
     expect(solana.sent).toHaveLength(0);
   });
 
-  test("resume tries again while the database doesn't answer", async () => {
-    await submitted();
+  // Such as one that a process took just before it was stopped by a deploy.
+  test("finds one within 15 seconds, without a restart", async () => {
+    await started();
+    const orphan = await submitted();
+    solana.statusWith(() => at("confirmed"));
+    await turns(14);
+    expect(await statusOf(orphan.id)).toBe("submitted");
+    await turns(1);
+    expect(await statusOf(orphan.id)).toBe("confirmed");
+  });
+
+  test("still sends a trade that was found before its signed copy came", async () => {
+    const intent = await submitted();
+    await started();
+    expect(solana.sent).toHaveLength(0);
+    sender.follow(intent, trade.signed);
+    expect(solana.sent).toEqual([trade.signed]);
+  });
+
+  test("asks about 30 of them in one call, and looks up only 3 a turn", async () => {
+    let looks = 0;
+    const left = Array.from({ length: 30 }, (_, n) => submitted({ signature: `left-${n}` }));
+    const ids = (await Promise.all(left)).map(({ id }) => id);
+    solana.setNewestBlock(TOO_LATE);
+    solana.landWith(() => {
+      looks += 1;
+      return null;
+    });
+    await started();
+    expect(solana.statusReads.map((signatures) => signatures.length)).toEqual([30]);
+    for (let turn = 1; looks < 60; turn += 1) {
+      expect(looks).toBe(3 * turn);
+      await turns(1);
+    }
+    expect(new Set(await Promise.all(ids.map(statusOf)))).toEqual(new Set(["expired"]));
+  });
+
+  test("tries again while the database doesn't answer", async () => {
     let tries = 0;
     const flaky = new Proxy(handle.db, {
       get(db, key) {
@@ -327,27 +446,33 @@ describe("restarts", () => {
         return Reflect.get(db, key);
       },
     });
-    const patient = createTxSender({
-      db: flaky,
-      solana,
-      logger: capturedLogger().logger,
-      publish: () => {},
-      wait: async (ms) => void waits.push(ms),
-    });
-    expect(await patient.resume()).toBe(1);
-    expect(waits.slice(0, 2)).toEqual([5_000, 5_000]);
-    await patient.stop();
+    sender = newSender({ db: flaky });
+    const intent = await submitted();
+    solana.statusWith(() => at("confirmed"));
+    await started();
+    await turns(10);
+    expect(await statusOf(intent.id)).toBe("confirmed");
+    expect(logged.filter(({ level }) => level === "warn")).toHaveLength(1);
   });
 
-  test("stop ends every loop and leaves the trade as submitted", async () => {
-    const intent = await submitted();
-    sender.follow(intent, trade.signed);
-    await turns(0);
-    await sender.stop();
-    waiting.shift()?.();
-    await Bun.sleep(10);
-    expect(solana.sent).toHaveLength(1);
-    expect(waits).toHaveLength(1);
-    expect((await row(intent.id)).status).toBe("submitted");
+  test("asks Solana nothing while there are no trades", async () => {
+    await started();
+    await turns(20);
+    expect(solana.statusReads).toEqual([]);
   });
+});
+
+test("stop ends the loop and leaves the trade as submitted", async () => {
+  await started();
+  const intent = await submitted();
+  sender.follow(intent, trade.signed);
+  await sender.stop();
+  waiting.shift()?.();
+  await Bun.sleep(10);
+  expect(solana.sent).toHaveLength(1);
+  expect(waits).toHaveLength(1);
+  expect(await statusOf(intent.id)).toBe("submitted");
+  // After it, a trade is left for the next process.
+  sender.follow(await submitted({ signature: "late" }), trade.signed);
+  expect(solana.sent).toHaveLength(1);
 });

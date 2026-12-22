@@ -297,12 +297,39 @@ describe("createSolanaSender", () => {
     ["one no node has seen", null, null],
   ])("reads the status of %s, among recent transactions", async (_, status, expected) => {
     const { sender, payloads } = fakeSenderServer({
-      result: { context: { slot: 1 }, value: [status] },
+      result: { context: { slot: 412 }, value: [status] },
     });
-    expect<unknown>(await sender.getSignatureStatus(SIGNATURE)).toEqual(expected);
+    expect<unknown>(await sender.getSignatureStatuses([SIGNATURE])).toEqual({
+      slot: 412n,
+      statuses: [expected],
+    });
     expect(payloads[0]).toMatchObject({
       method: "getSignatureStatuses",
       params: [[SIGNATURE], { searchTransactionHistory: false }],
+    });
+  });
+
+  // Matching answers to the wrong trades would tell people the wrong end.
+  test("refuses statuses that don't match the transactions asked about", async () => {
+    const { sender } = fakeSenderServer({ result: { context: { slot: 412 }, value: [null] } });
+    await expect(sender.getSignatureStatuses([SIGNATURE, SIGNATURE])).rejects.toThrow();
+  });
+
+  test("reads the newest confirmed block: its height and its slot, in one call", async () => {
+    const { sender, payloads } = fakeSenderServer({
+      result: {
+        absoluteSlot: 412_000_777,
+        blockHeight: 390_000_123,
+        epoch: 954,
+        slotIndex: 777,
+        slotsInEpoch: 432_000,
+        transactionCount: 1,
+      },
+    });
+    expect(await sender.getNewestBlock()).toEqual({ height: 390_000_123n, slot: 412_000_777n });
+    expect(payloads[0]).toMatchObject({
+      method: "getEpochInfo",
+      params: [{ commitment: "confirmed" }],
     });
   });
 
@@ -343,15 +370,6 @@ describe("createSolanaSender", () => {
   ])("refuses an answer with %s", async (_, result) => {
     const { sender } = fakeSenderServer({ result });
     await expect(sender.getLanded(SIGNATURE)).rejects.toThrow();
-  });
-
-  test("reads the block height at 'confirmed'", async () => {
-    const { sender, payloads } = fakeSenderServer({ result: 300_000_123 });
-    expect(await sender.getBlockHeight()).toBe(300_000_123n);
-    expect(payloads[0]).toMatchObject({
-      method: "getBlockHeight",
-      params: [{ commitment: "confirmed" }],
-    });
   });
 });
 

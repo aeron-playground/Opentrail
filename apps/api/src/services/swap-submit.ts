@@ -9,7 +9,12 @@ import {
 } from "@repo/db";
 import { AppError } from "@repo/server";
 import { checkSignedTransaction } from "@repo/solana";
-import { address } from "@solana/kit";
+import {
+  address,
+  getBase64EncodedWireTransaction,
+  getBase64Encoder,
+  getTransactionDecoder,
+} from "@solana/kit";
 import { and, eq } from "drizzle-orm";
 import { type SwapStatusView, swapStatusView } from "./swap-status";
 import type { TxSender } from "./tx-sender";
@@ -90,7 +95,7 @@ export function createSwapSubmit({
       if (claimed === null) {
         return swapStatusView(await find(userId, id));
       }
-      sender.follow(claimed, transaction);
+      sender.follow(claimed, exactForm(transaction));
       return swapStatusView(claimed);
     },
 
@@ -99,3 +104,9 @@ export function createSwapSubmit({
     },
   };
 }
+
+// Our check reads base64 more loosely than Solana's servers do, so what's sent is written anew.
+const exactForm = (transaction: string) =>
+  getBase64EncodedWireTransaction(
+    getTransactionDecoder().decode(getBase64Encoder().encode(transaction)),
+  );

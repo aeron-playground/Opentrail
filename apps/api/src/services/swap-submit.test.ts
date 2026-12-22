@@ -136,6 +136,13 @@ describe("submit", () => {
     expect((await submit(id)).status).toBe("submitted");
   });
 
+  // Our decoder reads base64 with padding it doesn't need; Solana's servers may not.
+  test("sends a transaction in its exact form, however loosely it was written", async () => {
+    const id = await quoted();
+    expect((await submit(id, { transaction: `${trade.signed}=` })).status).toBe("submitted");
+    expect(followed[0]?.signed).toBe(trade.signed);
+  });
+
   test("refuses the same transaction for a second quote: Solana would run it only once", async () => {
     const first = await quoted();
     const second = await quoted();

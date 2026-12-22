@@ -1,37 +1,40 @@
-// Sends the trades people signed, and follows each one to its end (ADR 0006): one small loop per
-// trade. The database row is the truth; the live message only repeats it.
+// Sends the trades people signed, and follows each one to its end (ADR 0006). One loop looks at
+// all of them each second, so the number of calls to Solana's server barely grows with the number
+// of trades. The database row is the truth; the live message only repeats it.
 import { type Database, type SwapIntent, swapIntents } from "@repo/db";
 import type { Logger } from "@repo/server";
-import type { SwapFailureReason } from "@repo/shared";
 import { WS_PROTOCOL_VERSION, type WsServerMessage } from "@repo/shared/ws";
 import { and, eq } from "drizzle-orm";
-import type { SolanaSender } from "../providers/solana/types";
+import type { SignatureStatus, SolanaSender } from "../providers/solana/types";
 import { failureReason, swapStatusView } from "./swap-status";
 
-// One look at a trade each second; every second look also reads the block height and sends again.
-const LOOK_MS = 1_000;
-// A trade is decided in about 30 seconds. After 2 minutes Solana's server is in trouble: ask less.
-const PATIENT_LOOKS = 120;
-const SLOW_LOOK_MS = 15_000;
-// Servers can be a little behind each other, so one empty look doesn't prove a trade never landed.
+const TURN_MS = 1_000;
+// In turns: how often a trade is sent again, and the pause between two looks for it in the blocks.
+const RESEND_EVERY = 2;
+const LOOK_AGAIN_AFTER = 2;
+const NEWEST_BLOCK_EVERY = 2;
+// In turns: how often to search for trades nobody follows, and when to retry a failed search.
+const PICK_UP_EVERY = 15;
+const PICK_UP_RETRY = 5;
+// Looks in the blocks take one call for each trade, so only this many a turn.
+const LOOKS_PER_TURN = 3;
 const EMPTY_LOOKS_TO_EXPIRE = 2;
 // The logs of a failed trade can arrive just after its status.
 const LOOKS_FOR_LOGS = 3;
-// How long `resume` waits for a database that doesn't answer yet.
-const RESUME_RETRY_MS = 5_000;
+// Solana's own limit for one status call.
+const MAX_STATUSES = 256;
+// Longer ago than any turn.
+const NEVER = -1_000;
 
 export type TxSender = {
+  /** Starts the loop, and takes over every submitted trade that nobody follows. */
+  start(): void;
   /**
-   * Follows a submitted trade in the background and records how it ends. With the signed
-   * transaction it also sends it, again and again until it lands or can't any more.
+   * Follows a submitted trade and records how it ends. With the signed transaction it also sends
+   * it, again and again until it lands or can't any more.
    */
   follow(intent: SwapIntent, signed: string | null): void;
-  /**
-   * Follows every trade an earlier process left as submitted, and gives their count, trying until
-   * the database answers. They aren't sent again: signed transactions are never stored.
-   */
-  resume(): Promise<number>;
-  /** Ends every loop. Trades still on their way stay submitted, for `resume` to pick up. */
+  /** Ends the loop. Trades still on their way stay submitted, for the next process to take over. */
   stop(): Promise<void>;
 };
 
@@ -39,25 +42,61 @@ export type TxSenderDeps = {
   db: Database;
   solana: SolanaSender;
   logger: Logger;
+  /** What the Solana server's plan allows, for all trades together. */
+  sendsPerSecond: number;
   /** Sends a live message to the person's open apps. */
   publish(userId: string, message: WsServerMessage): void;
   wait?(ms: number): Promise<void>;
 };
 
+type Trade = {
+  intent: SwapIntent;
+  signature: string;
+  // null for a trade taken over: signed transactions are never stored, so it's only watched.
+  signed: string | null;
+  sentAt: number;
+  // The first slot known to be past the trade's last block; null while it can still land.
+  pastSlot: bigint | null;
+  lookedAt: number;
+  emptyLooks: number;
+  looksForLogs: number;
+};
+
 type End =
   | { status: "confirmed" | "expired" }
-  | { status: "failed"; reason: SwapFailureReason; error: unknown };
+  | { status: "failed"; error: unknown; logs: readonly string[] };
 
 export function createTxSender({
   db,
   solana,
   logger,
+  sendsPerSecond,
   publish,
   wait = Bun.sleep,
 }: TxSenderDeps): TxSender {
-  const following = new Map<string, Promise<void>>();
+  const trades = new Map<string, Trade>();
   const stopping = Promise.withResolvers<void>();
+  let loop: Promise<void> | null = null;
   let stopped = false;
+  let turn = 0;
+  let sendsLeft = sendsPerSecond;
+  let pickUpAt = 0;
+
+  // Each kind of trouble is logged when it starts, not every second while it lasts.
+  const troubles = new Set<string>();
+  async function attempt<T>(what: string, task: () => Promise<T>): Promise<T | null> {
+    try {
+      const result = await task();
+      troubles.delete(what);
+      return result;
+    } catch (error) {
+      if (!troubles.has(what)) {
+        troubles.add(what);
+        logger.warn({ err: error }, `following trades: couldn't ${what}; trying again`);
+      }
+      return null;
+    }
+  }
 
   function announce(intent: SwapIntent) {
     const { status, ...view } = swapStatusView(intent);
@@ -66,11 +105,30 @@ export function createTxSender({
     }
   }
 
+  function send(trade: Trade, signed: string) {
+    sendsLeft -= 1;
+    trade.sentAt = turn;
+    // Not waited for: a slow answer must not hold up the other trades.
+    void attempt("send a trade", () => solana.sendTransaction(signed));
+  }
+
+  // New trades first, then the ones that waited longest, so a stuck trade never blocks another.
+  function sendDue() {
+    const due = [...trades.values()]
+      .filter((trade) => trade.pastSlot === null && turn - trade.sentAt >= RESEND_EVERY)
+      .sort((a, b) => a.sentAt - b.sentAt);
+    for (const trade of due) {
+      if (trade.signed !== null && sendsLeft > 0) {
+        send(trade, trade.signed);
+      }
+    }
+  }
+
   // Status only moves forward: a trade someone else already finished keeps its end.
-  async function finish(id: string, end: End) {
+  async function finish({ intent: { id } }: Trade, end: End) {
     const failure =
       end.status === "failed"
-        ? { errorCode: end.reason, errorDetail: JSON.stringify(end.error, bigintAsText) }
+        ? { errorCode: failureReason(end), errorDetail: JSON.stringify(end.error, bigintAsText) }
         : {};
     const [moved] = await db
       .update(swapIntents)
@@ -80,129 +138,176 @@ export function createTxSender({
     const [intent] = moved
       ? [moved]
       : await db.select().from(swapIntents).where(eq(swapIntents.id, id));
+    trades.delete(id);
     if (intent) {
       logger.info({ intentId: id, status: intent.status, reason: intent.errorCode }, "trade ended");
       announce(intent);
     }
   }
+  const record = (trade: Trade, end: End) =>
+    attempt("save a trade's end", () => finish(trade, end));
 
-  async function run(intent: SwapIntent, signature: string, signed: string | null) {
-    let emptyLooks = 0;
-    let looksForLogs = 0;
-    let warned = false;
-
-    // Once for each trade: an outage would fill the log otherwise.
-    const warn = (error: unknown, message: string) => {
-      if (!warned) {
-        warned = true;
-        logger.warn({ err: error, intentId: intent.id }, message);
-      }
-    };
-    const send = async (transaction: string) => {
-      try {
-        await solana.sendTransaction(transaction);
-      } catch (error) {
-        warn(error, "sending a trade failed; it's sent again until it can't land");
-      }
-    };
-
-    async function explained(error: unknown): Promise<End | null> {
-      looksForLogs += 1;
-      const landed = await solana.getLanded(signature).catch(() => null);
-      if (landed === null && looksForLogs < LOOKS_FOR_LOGS) {
-        return null;
-      }
-      return {
-        status: "failed",
-        reason: failureReason({ error, logs: landed?.logs ?? [] }),
-        error,
-      };
-    }
-
-    // How the trade ended, or null while that isn't certain.
-    async function look(turn: number): Promise<End | null> {
-      const every2nd = turn % 2 === 0;
-      // The first send doesn't wait for the block height: it was checked when the quote was made.
-      const first = turn === 0 && signed !== null;
-      const past =
-        every2nd && !first && (await solana.getBlockHeight()) > intent.lastValidBlockHeight;
-      const [status] = await Promise.all([
-        solana.getSignatureStatus(signature),
-        every2nd && !past && signed !== null ? send(signed) : undefined,
-      ]);
-      if (
-        status?.confirmationStatus === "confirmed" ||
-        status?.confirmationStatus === "finalized"
-      ) {
-        return status.error === null ? { status: "confirmed" } : explained(status.error);
-      }
-      // Seen but not confirmed yet, or not seen and still able to land.
-      if (status !== null || !past) {
-        return null;
-      }
-      // Status answers cover recent trades only, so look in the blocks before calling it expired.
-      const landed = await solana.getLanded(signature);
-      if (landed !== null) {
-        return landed.error === null
-          ? { status: "confirmed" }
-          : { status: "failed", reason: failureReason(landed), error: landed.error };
-      }
-      emptyLooks += 1;
-      return emptyLooks >= EMPTY_LOOKS_TO_EXPIRE ? { status: "expired" } : null;
-    }
-
-    for (let turn = 0; !stopped; turn += 1) {
-      try {
-        const end = await look(turn);
-        if (end !== null) {
-          await finish(intent.id, end);
-          return;
-        }
-      } catch (error) {
-        warn(error, "couldn't look at a trade; trying again");
-      }
-      const pause = turn < PATIENT_LOOKS ? LOOK_MS : SLOW_LOOK_MS;
-      await Promise.race([wait(pause), stopping.promise]);
+  // Its status says it failed; the logs say why. Without them it's still a failure.
+  async function explain(trade: Trade, error: unknown) {
+    trade.looksForLogs += 1;
+    const landed = await attempt("read a failed trade's logs", () =>
+      solana.getLanded(trade.signature),
+    );
+    if (landed !== null || trade.looksForLogs >= LOOKS_FOR_LOGS) {
+      await record(trade, { status: "failed", error, logs: landed?.logs ?? [] });
     }
   }
 
-  function follow(intent: SwapIntent, signed: string | null) {
-    if (stopped || intent.signature === null || following.has(intent.id)) {
+  // Status answers cover recent trades only, so look in the blocks before calling it expired.
+  async function lookInBlocks(trade: Trade) {
+    await attempt("look for a trade in the blocks", async () => {
+      const landed = await solana.getLanded(trade.signature);
+      if (landed !== null) {
+        const { error, logs } = landed;
+        await record(
+          trade,
+          error === null ? { status: "confirmed" } : { status: "failed", error, logs },
+        );
+        return;
+      }
+      trade.emptyLooks += 1;
+      if (trade.emptyLooks >= EMPTY_LOOKS_TO_EXPIRE) {
+        await record(trade, { status: "expired" });
+      }
+    });
+  }
+
+  // What this trade needs now, given what a server that had read up to `slot` says about it.
+  function nextStep(
+    trade: Trade,
+    status: SignatureStatus | null,
+    slot: bigint,
+  ): { looks: boolean; run: () => Promise<unknown> } | null {
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+      return status.error === null
+        ? { looks: false, run: () => record(trade, { status: "confirmed" }) }
+        : { looks: true, run: () => explain(trade, status.error) };
+    }
+    // Seen but not confirmed, or still able to land, or the server is behind and can't know yet.
+    if (status !== null || trade.pastSlot === null || slot < trade.pastSlot) {
+      return null;
+    }
+    return { looks: true, run: () => lookInBlocks(trade) };
+  }
+
+  async function checkAll() {
+    // The ones looked at longest ago first, so each gets its turn.
+    const all = [...trades.values()].sort((a, b) => a.lookedAt - b.lookedAt);
+    let looksLeft = LOOKS_PER_TURN;
+    for (let start = 0; start < all.length; start += MAX_STATUSES) {
+      const batch = all.slice(start, start + MAX_STATUSES);
+      const answer = await attempt("read the trades' statuses", () =>
+        solana.getSignatureStatuses(batch.map(({ signature }) => signature)),
+      );
+      if (answer === null) {
+        return;
+      }
+      const steps: Promise<unknown>[] = [];
+      for (const [index, trade] of batch.entries()) {
+        const step = nextStep(trade, answer.statuses[index] ?? null, answer.slot);
+        if (step?.looks) {
+          if (looksLeft === 0 || turn - trade.lookedAt < LOOK_AGAIN_AFTER) {
+            continue;
+          }
+          looksLeft -= 1;
+          trade.lookedAt = turn;
+        }
+        if (step) {
+          steps.push(step.run());
+        }
+      }
+      await Promise.all(steps);
+    }
+  }
+
+  async function readNewestBlock() {
+    const newest = await attempt("read the newest block", () => solana.getNewestBlock());
+    for (const trade of newest === null ? [] : trades.values()) {
+      if (newest !== null && newest.height > trade.intent.lastValidBlockHeight) {
+        trade.pastSlot ??= newest.slot;
+      }
+    }
+  }
+
+  // Trades left by a process that stopped, or taken by one just before it was stopped.
+  async function pickUp() {
+    const left = await attempt("read the submitted trades", () =>
+      db.select().from(swapIntents).where(eq(swapIntents.status, "submitted")),
+    );
+    pickUpAt = turn + (left === null ? PICK_UP_RETRY : PICK_UP_EVERY);
+    const before = trades.size;
+    for (const intent of left ?? []) {
+      follow(intent, null);
+    }
+    if (trades.size > before) {
+      logger.info({ count: trades.size - before }, "following trades nobody followed");
+    }
+  }
+
+  async function takeTurn() {
+    sendsLeft = sendsPerSecond;
+    if (turn >= pickUpAt) {
+      await pickUp();
+    }
+    if (trades.size === 0) {
       return;
     }
-    if (signed !== null) {
-      announce(intent);
+    if (turn % NEWEST_BLOCK_EVERY === 0) {
+      await readNewestBlock();
     }
-    const loop = run(intent, intent.signature, signed).finally(() => following.delete(intent.id));
-    following.set(intent.id, loop);
+    sendDue();
+    await checkAll();
+  }
+
+  function follow(intent: SwapIntent, signed: string | null) {
+    if (stopped || intent.signature === null) {
+      return;
+    }
+    let trade = trades.get(intent.id);
+    if (!trade) {
+      trade = {
+        intent,
+        signature: intent.signature,
+        signed: null,
+        sentAt: NEVER,
+        pastSlot: null,
+        lookedAt: NEVER,
+        emptyLooks: 0,
+        looksForLogs: 0,
+      };
+      trades.set(intent.id, trade);
+    }
+    // The search can find a trade a moment before its signed copy comes: it's still sent.
+    if (signed !== null && trade.signed === null) {
+      trade.signed = signed;
+      announce(intent);
+      if (sendsLeft > 0) {
+        send(trade, signed);
+      }
+    }
   }
 
   return {
     follow,
 
-    async resume() {
-      while (!stopped) {
-        try {
-          const left = await db
-            .select()
-            .from(swapIntents)
-            .where(eq(swapIntents.status, "submitted"));
-          for (const intent of left) {
-            follow(intent, null);
-          }
-          return left.length;
-        } catch (error) {
-          logger.warn({ err: error }, "can't read the trades left to follow yet; trying again");
-          await Promise.race([wait(RESUME_RETRY_MS), stopping.promise]);
+    start() {
+      loop ??= (async () => {
+        for (; !stopped; turn += 1) {
+          await takeTurn();
+          await Promise.race([wait(TURN_MS), stopping.promise]);
         }
-      }
-      return 0;
+      })();
     },
 
     async stop() {
       stopped = true;
       stopping.resolve();
-      await Promise.all(following.values());
+      await loop;
     },
   };
 }

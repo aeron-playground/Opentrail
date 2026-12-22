@@ -68,6 +68,7 @@ const sender = createTxSender({
   db: database.db,
   solana: createSolanaSender({ url: env.SOLANA_RPC_URL }),
   logger,
+  sendsPerSecond: env.SOLANA_SENDS_PER_SECOND,
   publish: hub.sendToUser,
 });
 const app = createApp({
@@ -94,12 +95,7 @@ const forwarding = [
 ];
 const server = Bun.serve(serveOptions({ app, hub, port: env.PORT }));
 logger.info({ port: server.port, fees: fees.enabled ? `${fees.bps} bps` : "off" }, "API started");
-// Trades that were on their way when the last process stopped. It never rejects.
-void sender.resume().then((count) => {
-  if (count > 0) {
-    logger.info({ count }, "following trades left by the last process");
-  }
-});
+sender.start();
 
 // Hosts send SIGTERM before they replace the process: tell live connections to come back later,
 // finish open requests, then close the pool.

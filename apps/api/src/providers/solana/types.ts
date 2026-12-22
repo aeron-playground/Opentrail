@@ -30,10 +30,10 @@ export type SolanaSender = {
    * simulated it when quoting, and re-sends it itself. Resolves to the transaction's signature.
    */
   sendTransaction(base64: string): Promise<string>;
-  /** Where a recent transaction stands; null when no node has seen it yet. */
-  getSignatureStatus(signature: string): Promise<SignatureStatus | null>;
-  /** The block height at 'confirmed'. Past a transaction's last valid height, it can't land. */
-  getBlockHeight(): Promise<bigint>;
+  /** Where recent transactions stand, in the order asked. At most 256 in one call. */
+  getSignatureStatuses(signatures: readonly string[]): Promise<SignatureStatuses>;
+  /** The newest confirmed block. */
+  getNewestBlock(): Promise<NewestBlock>;
   /** How a transaction in a confirmed block ran, however old; null when no block holds it. */
   getLanded(signature: string): Promise<LandedTransaction | null>;
 };
@@ -43,6 +43,20 @@ export type LandedTransaction = {
   error: unknown;
   // Empty when the server kept none.
   logs: string[];
+};
+
+export type SignatureStatuses = {
+  // How far the server that answered had read. Servers behind one address can be seconds apart.
+  slot: bigint;
+  // null for a transaction that server hasn't seen.
+  statuses: (SignatureStatus | null)[];
+};
+
+export type NewestBlock = {
+  // Past a transaction's last valid height, it can't land.
+  height: bigint;
+  // Its place in time, which also counts the moments that made no block.
+  slot: bigint;
 };
 
 export type SignatureStatus = {

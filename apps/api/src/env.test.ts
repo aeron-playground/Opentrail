@@ -20,6 +20,7 @@ describe("readApiEnv", () => {
       MAX_TRADE_USD: 5000,
       MIN_SOL_FOR_FEES_LAMPORTS: 5_000_000n,
       MAX_PRIORITY_FEE_MICROLAMPORTS: 1_000_000n,
+      SOLANA_SENDS_PER_SECOND: 1,
       PORT: 3001,
       LOG_LEVEL: "info",
     });
@@ -144,6 +145,7 @@ describe("readApiEnv", () => {
     { name: "a blank maximum trade", env: { MAX_TRADE_USD: "" } },
     { name: "a negative SOL minimum", env: { MIN_SOL_FOR_FEES_LAMPORTS: "-1" } },
     { name: "a SOL minimum in SOL, not lamports", env: { MIN_SOL_FOR_FEES_LAMPORTS: "0.005" } },
+    { name: "no sends at all", env: { SOLANA_SENDS_PER_SECOND: "0" } },
     { name: "a blank priority fee cap", env: { MAX_PRIORITY_FEE_MICROLAMPORTS: "" } },
     {
       name: "a fee wallet that isn't a Solana address",
