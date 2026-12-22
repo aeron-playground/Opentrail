@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { User } from "@repo/db";
 import { USERNAME_CHANGE_DAYS } from "@repo/shared";
+import { isSolanaAddress } from "@repo/solana";
 import { ErrorBodySchema } from "../../lib/errors";
 import { createRouter } from "../../lib/router";
 import { type AuthEnv, BEARER_AUTH, requireAuth } from "../../middleware/auth";
@@ -175,12 +176,29 @@ const balancesRoute = createRoute({
   summary: "Get your balances",
   description:
     "USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be " +
-    "up to 5 seconds old. More tokens will be listed as they're added.",
+    "up to 5 seconds old. Add `mint` to get one more token's balance after them.",
   security: [{ [BEARER_AUTH]: [] }],
+  request: {
+    query: z.object({
+      mint: z
+        .string()
+        .refine(isSolanaAddress, { error: "must be a Solana address" })
+        .optional()
+        .openapi({
+          description: "A token whose balance you also want, listed or not.",
+          example: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        }),
+    }),
+  },
   responses: {
     200: {
       description: "Your balances.",
       content: { "application/json": { schema: BalancesSchema } },
+    },
+    400: {
+      description:
+        "`VALIDATION_FAILED`: `mint` isn't an address. `TOKEN_NOT_SUPPORTED`: we don't know this token.",
+      content: errorContent,
     },
     401: unauthorized,
     409: {
@@ -226,7 +244,7 @@ export function meRoutes({ privy, users, usernames, balances }: MeDeps) {
     .openapi(balancesRoute, async (c) => {
       // The wallet comes from the account, which got it from Privy: never from the request.
       const user = await users.getOrCreate(c.var.privyDid);
-      const result = await balances.forWallet(user.walletAddress);
+      const result = await balances.forWallet(user.walletAddress, c.req.valid("query").mint);
       c.header("Cache-Control", "no-store");
       return c.json(
         {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SOL_FEE_RESERVE_LAMPORTS } from "@repo/shared";
 import { readApiEnv } from "./env";
 
 const REQUIRED = {
@@ -18,7 +19,8 @@ describe("readApiEnv", () => {
       PLATFORM_FEE_BPS: 10,
       FEE_WALLET_ADDRESS: undefined,
       MAX_TRADE_USD: 5000,
-      MIN_SOL_FOR_FEES_LAMPORTS: 5_000_000n,
+      // The web app keeps the same amount back when someone sells all their SOL.
+      MIN_SOL_FOR_FEES_LAMPORTS: SOL_FEE_RESERVE_LAMPORTS,
       MAX_PRIORITY_FEE_MICROLAMPORTS: 1_000_000n,
       SOLANA_SENDS_PER_SECOND: 1,
       PORT: 3001,

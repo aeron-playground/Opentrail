@@ -956,10 +956,23 @@
           "Account"
         ],
         "summary": "Get your balances",
-        "description": "USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. More tokens will be listed as they're added.",
+        "description": "USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. Add `mint` to get one more token's balance after them.",
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "A token whose balance you also want, listed or not.",
+              "example": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
+            },
+            "required": false,
+            "description": "A token whose balance you also want, listed or not.",
+            "name": "mint",
+            "in": "query"
           }
         ],
         "responses": {
@@ -969,6 +982,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Balances"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: `mint` isn't an address. `TOKEN_NOT_SUPPORTED`: we don't know this token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

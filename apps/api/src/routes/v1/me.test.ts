@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbHandle, users } from "@repo/db";
+import { type DbHandle, tokens, users } from "@repo/db";
 import { createTestDb } from "@repo/db/testing";
 import { type Logger, REQUEST_ID_HEADER } from "@repo/server";
 import { ERRORS, USERNAME_PATTERN } from "@repo/shared";
@@ -8,9 +8,12 @@ import { createApp } from "../../app";
 import { createFakePrivy, type FakePrivy } from "../../providers/privy/fake";
 import { createFakeSolana, type FakeSolana } from "../../providers/solana/fake";
 import { createBalanceService } from "../../services/balances";
+import { createTokenService } from "../../services/tokens";
 import { createUsernameService } from "../../services/usernames";
 import { createUserService } from "../../services/users";
 import { capturedLogger, testAppDeps } from "../../testing";
+
+const JUP_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
 
 let database: DbHandle;
 let privy: FakePrivy;
@@ -37,7 +40,10 @@ function testApp(logger: Logger = capturedLogger().logger) {
       privy,
       users: createUserService({ db: database.db, privy, logger }),
       usernames: createUsernameService({ db: database.db }),
-      balances: createBalanceService({ solana }),
+      balances: createBalanceService({
+        solana,
+        findToken: createTokenService({ db: database.db }).detail,
+      }),
     }),
   );
 }
@@ -228,9 +234,9 @@ describe("PATCH /v1/me", () => {
 });
 
 describe("GET /v1/me/balances", () => {
-  const getBalances = (app: ReturnType<typeof testApp>, token?: string) =>
+  const getBalances = (app: ReturnType<typeof testApp>, token?: string, query = "") =>
     app.request(
-      "/v1/me/balances",
+      `/v1/me/balances${query}`,
       token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } },
     );
 
@@ -262,6 +268,38 @@ describe("GET /v1/me/balances", () => {
     const body = (await response.json()) as { balances: { amountRaw: string }[] };
 
     expect(body.balances.map((balance) => balance.amountRaw)).toEqual(["0", "0"]);
+  });
+
+  test("adds one more token when asked, with its symbol and decimals", async () => {
+    await database.db.delete(tokens);
+    // No longer listed: people can still see what they hold.
+    await database.db.insert(tokens).values({
+      mint: JUP_MINT,
+      symbol: "JUP",
+      name: "Jupiter",
+      decimals: 6,
+      tokenProgram: "spl-token",
+      isListed: false,
+    });
+    const person = privy.signIn();
+    solana.setToken(String(person.wallet), JUP_MINT, 1_204_500_001n);
+    const response = await getBalances(testApp(), person.token, `?mint=${JUP_MINT}`);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { balances: unknown[] };
+    expect(body.balances).toHaveLength(3);
+    expect(body.balances[2]).toEqual({
+      token: { mint: JUP_MINT, symbol: "JUP", decimals: 6 },
+      amountRaw: "1204500001",
+    });
+  });
+
+  test("refuses a token that isn't ours, and text that isn't an address", async () => {
+    await database.db.delete(tokens);
+    const { token } = privy.signIn();
+    const unknown = await getBalances(testApp(), token, `?mint=${JUP_MINT}`);
+    await expectError(unknown, 400, "TOKEN_NOT_SUPPORTED");
+    await expectError(await getBalances(testApp(), token, "?mint=jup"), 400, "VALIDATION_FAILED");
   });
 
   test("answers 500 with the generic message when Solana can't be read", async () => {
