@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.8](https://github.com/aeron-playground/Opentrail/compare/v0.0.7...v0.0.8) (2026-12-22)
+
+
+### Features
+
+* **api:** submit and follow a trade ([#143](https://github.com/aeron-playground/Opentrail/issues/143)) ([fc7505b](https://github.com/aeron-playground/Opentrail/commit/fc7505b1bf75820caea85eac95ad3743ab00fa4e))
+
+
+### Bug fixes
+
+* **api:** expire quotes before their transaction can ([#139](https://github.com/aeron-playground/Opentrail/issues/139)) ([dd997f8](https://github.com/aeron-playground/Opentrail/commit/dd997f8d620b9eebcd32e5e24e29414c9683159a))
+* **server:** keep keys out of error logs ([#141](https://github.com/aeron-playground/Opentrail/issues/141)) ([f325a81](https://github.com/aeron-playground/Opentrail/commit/f325a815100c1c0c76e0dfa659a37cd405ed18eb))
+
 ## [0.0.7](https://github.com/aeron-playground/Opentrail/compare/v0.0.6...v0.0.7) (2026-12-22)
 
 
