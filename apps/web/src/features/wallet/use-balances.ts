@@ -10,12 +10,20 @@ export type Balances = components["schemas"]["Balances"];
 // While Add funds is open, ask every 5 seconds: the API serves the same answer for that long.
 export const BALANCE_POLL_MS = 5_000;
 
-export function useBalances({ pollMs }: { pollMs?: number } = {}): UseQueryResult<Balances> {
+/** USDC and SOL, then the token asked for. */
+export function useBalances({
+  pollMs,
+  mint,
+}: {
+  pollMs?: number;
+  mint?: string;
+} = {}): UseQueryResult<Balances> {
   const api = useApi();
   const { status } = useAuth();
   return useQuery({
-    queryKey: BALANCES_QUERY_KEY,
-    queryFn: async () => unwrap(await api.GET("/v1/me/balances")),
+    // Under the same start, so a live update refreshes every balance on the screen.
+    queryKey: mint === undefined ? BALANCES_QUERY_KEY : [...BALANCES_QUERY_KEY, mint],
+    queryFn: async () => unwrap(await api.GET("/v1/me/balances", { params: { query: { mint } } })),
     enabled: status === "signed-in",
     refetchInterval: pollMs ?? false,
   });
