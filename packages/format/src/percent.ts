@@ -1,4 +1,4 @@
-import { type DecimalString, formatWithTrueMinus } from "./decimal";
+import { type DecimalString, formatWithTrueMinus, unitsToDecimal } from "./decimal";
 
 export type PercentOptions = { locale?: string; decimals?: number };
 
@@ -46,4 +46,10 @@ export function formatChangePercent(percent: string, options: PercentOptions = {
     text,
     direction: text.startsWith("+") ? "up" : text.startsWith("−") ? "down" : "flat",
   };
+}
+
+/** Basis points as a percent, without a sign: 50 → "0.5%", 3 → "0.03%". */
+export function formatBps(bps: number, { locale }: { locale?: string } = {}): string {
+  const format = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 });
+  return format.format(unitsToDecimal(BigInt(bps), 4));
 }

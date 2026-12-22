@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatPnl, formatUsd } from "./money";
-import { type Change, formatChangePercent, formatPercent } from "./percent";
+import { type Change, formatBps, formatChangePercent, formatPercent } from "./percent";
 
 const en = { locale: "en-US" };
 
@@ -90,5 +90,22 @@ describe("formatPnl", () => {
     ["no cost to compare with", 5_000_000n, 0n, "+$5.00"],
   ])("%s", (_, pnl, cost, expected) => {
     expect(formatPnl(pnl, cost, en)).toBe(expected);
+  });
+});
+
+describe("formatBps", () => {
+  test.each([
+    [50, "0.5%"],
+    [3, "0.03%"],
+    [100, "1%"],
+    [300, "3%"],
+    [0, "0%"],
+    [10_000, "100%"],
+  ])("writes %d basis points as %s, without a sign", (bps, expected) => {
+    expect(formatBps(bps, en)).toBe(expected);
+  });
+
+  test("uses the reader's locale", () => {
+    expect(formatBps(50, { locale: "de-DE" })).toBe("0,5\u00a0%");
   });
 });
