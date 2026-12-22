@@ -5,8 +5,10 @@ description: Trades are built from Jupiter's swap instructions plus our own fee 
 
 ## Status
 
-Accepted on 2026-10-01, from simulations on mainnet. No transaction was signed or sent yet; a real
-signed $1 swap will be added to this record before the trade screens are built.
+Accepted on 2026-10-01, from simulations on mainnet. Changed on 2026-12-23: the trade screens no
+longer wait for a real $1 swap. The parts of a trade were checked without spending money instead (see
+[Checked without money](#checked-without-money)). No real swap has been made yet; the first one will
+be added to this record.
 
 ## Context
 
@@ -65,6 +67,32 @@ accounts the swap writes to (its pools), the median over the last 150 slots was 
 micro-lamports per compute unit, the 75th percentile 300,000–1,000,000, and the highest about
 32,000,000. At the 75th percentile, a swap of 150,000 compute units pays about 150,000 lamports.
 
+## Checked without money
+
+On 2026-12-23 each part of a trade was checked with the API's own code:
+
+| Part | How it was checked | Result |
+| ---- | ------------------ | ------ |
+| Build | The API priced trades for a public wallet, and mainnet simulated the final transactions | All succeeded |
+| Sign | A test account's embedded wallet signed a $1 buy in the browser, and a stand-in for the Solana server answered | The API accepted the signature, and "confirmed" arrived after 4 seconds |
+| Send | A transaction from an empty wallet went to devnet, where it can't land | It ended as expired after 41 seconds |
+| Follow | The sender watched two swaps that other people had just made on mainnet | One confirmed and one failed for slippage, as on the chain |
+
+The simulated amounts were compared with the quotes, using only runs where the wallet didn't change
+in between:
+
+| Trade | What the wallet and the fee account showed |
+| ----- | ------------------------------------------ |
+| Buy $1 of SOL | Exactly 1 USDC less, and more SOL than the quote's minimum |
+| Buy $1 of JUP with the 0.1% fee | Exactly 1 USDC less, and 0.001 USDC for the fee account |
+| Sell 0.02 SOL with the 0.1% fee | 0.02 SOL less, plus the network fee of 5,471 lamports and nothing else |
+
+These checks don't show one of our own trades landing in a mainnet block, or how often trades land
+when the network is busy.
+
+A SOL trade also unwraps any wrapped SOL the wallet already held, because Jupiter's cleanup closes
+that account. The person keeps all of it, as plain SOL.
+
 ## Decision
 
 - Trades use Jupiter's swap API: `GET /swap/v1/quote` and `POST /swap/v1/swap-instructions`. In
@@ -83,5 +111,5 @@ micro-lamports per compute unit, the 75th percentile 300,000–1,000,000, and th
   Jupiter calls within the plan's limit.
 - The public Solana server limits heavy requests; the API and the indexer use a provider's server in
   production.
-- Still to test: a real signed swap, closing an emptied token account on a full sale, and tokens
+- Still to test: a real swap that lands on mainnet, closing an emptied token account on a full sale, and tokens
   on Token-2022 (none on the list today).
