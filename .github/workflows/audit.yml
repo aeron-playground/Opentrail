@@ -53,4 +53,5 @@ jobs:
       - name: Fail on high or critical vulnerabilities
         # The same bar as dependency-review. To accept an advisory that has no fix and doesn't
         # affect us, add --ignore=<GHSA id> here, with a comment that says why.
-        run: bun audit --audit-level=high
+        # GHSA-mrhx-c7xc-m3w5: zod 3 has no fix. Only wallet code under Privy needs it, and we don't ship it.
+        run: bun audit --audit-level=high --ignore=GHSA-mrhx-c7xc-m3w5
