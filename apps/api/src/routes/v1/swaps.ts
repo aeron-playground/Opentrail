@@ -106,7 +106,7 @@ const QuoteSchema = z
     }),
     expiresAt: z.iso.datetime().openapi({
       description: `When this quote stops being accepted: ${QUOTE_TTL_MS / 1000} seconds after it was made.`,
-      example: "2026-10-02T09:00:45.000Z",
+      example: "2026-10-02T09:00:20.000Z",
     }),
   })
   .openapi("SwapQuote");

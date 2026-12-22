@@ -6,6 +6,7 @@ import type { ErrorCode } from "@repo/shared";
 import { messageHash, SOL, USDC } from "@repo/solana";
 import {
   address,
+  type Blockhash,
   generateKeyPairSigner,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
@@ -154,6 +155,7 @@ async function inspect(base64: string) {
   const price = message.instructions[1]?.data ?? new Uint8Array();
   return {
     programs,
+    blockhash: message.lifetimeToken,
     unitLimit: Number(littleEndian(limit, 1, 4)),
     priorityMicroLamports: littleEndian(price, 1, 8),
     messageHash: await messageHash(transaction.messageBytes),
@@ -185,8 +187,9 @@ describe("quote: a buy", () => {
       feeBps: 0,
       feeUsdcMicro: 0n,
       routeLabel: "Fake pool",
-      expiresAt: new Date("2026-10-02T09:00:45.000Z"),
     });
+    // On its own: toMatchObject doesn't compare dates.
+    expect(quote.expiresAt).toEqual(new Date("2026-10-02T09:00:20.000Z"));
 
     const [intent] = await handle.db.select().from(swapIntents);
     expect(intent).toMatchObject({
@@ -199,8 +202,22 @@ describe("quote: a buy", () => {
       minOutRaw: 99_500_000n,
       provider: "jupiter",
       lastValidBlockHeight: 1_000n,
-      expiresAt: quote.expiresAt,
     });
+    expect(intent?.expiresAt).toEqual(quote.expiresAt);
+    expect(intent?.messageHash).toBe((await inspect(quote.transaction)).messageHash);
+  });
+
+  test("uses a blockhash read after the simulation, so signing gets all its time", async () => {
+    const newer = { blockhash: (await someAddress()) as string as Blockhash };
+    solana.simulateWith(() => {
+      solana.setBlockhash({ ...newer, lastValidBlockHeight: 2_000n });
+      return { error: null, unitsConsumed: 50_000n, logs: [] };
+    });
+    const quote = await service().quote(request());
+
+    expect((await inspect(quote.transaction)).blockhash).toBe(newer.blockhash);
+    const [intent] = await handle.db.select().from(swapIntents);
+    expect(intent?.lastValidBlockHeight).toBe(2_000n);
     expect(intent?.messageHash).toBe((await inspect(quote.transaction)).messageHash);
   });
 
