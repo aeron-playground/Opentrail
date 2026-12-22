@@ -183,11 +183,14 @@ export interface paths {
         };
         /**
          * Get your balances
-         * @description USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. More tokens will be listed as they're added.
+         * @description USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. Add `mint` to get one more token's balance after them.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description A token whose balance you also want, listed or not. */
+                    mint?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -201,6 +204,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Balances"];
+                    };
+                };
+                /** @description `VALIDATION_FAILED`: `mint` isn't an address. `TOKEN_NOT_SUPPORTED`: we don't know this token. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
                 /** @description `UNAUTHORIZED`: the access token is missing, expired or not valid. */

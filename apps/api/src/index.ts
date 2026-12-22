@@ -71,6 +71,7 @@ const sender = createTxSender({
   sendsPerSecond: env.SOLANA_SENDS_PER_SECOND,
   publish: hub.sendToUser,
 });
+const tokens = createTokenService({ db: database.db });
 const app = createApp({
   logger,
   corsOrigins: env.CORS_ORIGINS,
@@ -78,8 +79,8 @@ const app = createApp({
   privy,
   users,
   usernames: createUsernameService({ db: database.db }),
-  balances: createBalanceService({ solana }),
-  tokens: createTokenService({ db: database.db }),
+  balances: createBalanceService({ solana, findToken: tokens.detail }),
+  tokens,
   swaps,
   submits: createSwapSubmit({ db: database.db, sender }),
 });

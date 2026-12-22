@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { SWAP_FAILURE_REASONS, SWAP_STATUSES } from "@repo/shared";
+import { SLIPPAGE_BPS, SWAP_FAILURE_REASONS, SWAP_STATUSES } from "@repo/shared";
 import { isSolanaAddress } from "@repo/solana";
 import { ErrorBodySchema } from "../../lib/errors";
 import { createRouter } from "../../lib/router";
@@ -41,13 +41,13 @@ const QuoteRequestSchema = z
     slippageBps: z
       .number()
       .int()
-      .min(10)
-      .max(300)
-      .default(50)
+      .min(SLIPPAGE_BPS.min)
+      .max(SLIPPAGE_BPS.max)
+      .default(SLIPPAGE_BPS.usual)
       .openapi({
         description:
           "How far the price may move before the trade fails, in basis points (50 is 0.5%). " +
-          "From 10 to 300.",
+          `From ${SLIPPAGE_BPS.min} to ${SLIPPAGE_BPS.max}.`,
         example: 50,
       }),
     acceptHighImpact: z
