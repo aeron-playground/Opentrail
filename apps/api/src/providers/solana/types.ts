@@ -34,6 +34,15 @@ export type SolanaSender = {
   getSignatureStatus(signature: string): Promise<SignatureStatus | null>;
   /** The block height at 'confirmed'. Past a transaction's last valid height, it can't land. */
   getBlockHeight(): Promise<bigint>;
+  /** How a transaction in a confirmed block ran, however old; null when no block holds it. */
+  getLanded(signature: string): Promise<LandedTransaction | null>;
+};
+
+export type LandedTransaction = {
+  // Solana's error, with every number as a bigint; null when the transaction succeeded.
+  error: unknown;
+  // Empty when the server kept none.
+  logs: string[];
 };
 
 export type SignatureStatus = {

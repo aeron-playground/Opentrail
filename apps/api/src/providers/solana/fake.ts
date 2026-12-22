@@ -9,6 +9,7 @@ import {
 } from "@solana/kit";
 import type {
   BlockhashLifetime,
+  LandedTransaction,
   SignatureStatus,
   Simulation,
   SolanaReader,
@@ -115,6 +116,8 @@ export type FakeSolanaSender = SolanaSender & {
   /** How status reads answer; by default no node has seen the transaction. */
   statusWith(answer: (signature: string) => SignatureStatus | null): void;
   setBlockHeight(height: bigint): void;
+  /** What a look at the confirmed blocks finds; by default, nothing. */
+  landWith(answer: (signature: string) => LandedTransaction | null): void;
   /** Makes the next sends fail, as if the node refused them. */
   failSends(error: Error | null): void;
 };
@@ -124,6 +127,7 @@ export function createFakeSolanaSender(): FakeSolanaSender {
   const sent: string[] = [];
   let status = (_signature: string): SignatureStatus | null => null;
   let blockHeight = 0n;
+  let landed = (_signature: string): LandedTransaction | null => null;
   let sendError: Error | null = null;
 
   return {
@@ -139,11 +143,15 @@ export function createFakeSolanaSender(): FakeSolanaSender {
     },
     getSignatureStatus: async (signature) => status(signature),
     getBlockHeight: async () => blockHeight,
+    getLanded: async (signature) => landed(signature),
     statusWith: (answer) => {
       status = answer;
     },
     setBlockHeight: (height) => {
       blockHeight = height;
+    },
+    landWith: (answer) => {
+      landed = answer;
     },
     failSends: (error) => {
       sendError = error;

@@ -9,6 +9,7 @@ import {
 } from "@solana/kit";
 import { z } from "zod";
 import type {
+  LandedTransaction,
   SignatureStatus,
   Simulation,
   SolanaReader,
@@ -70,6 +71,15 @@ const SignatureStatusSchema = z
   })
   .nullable();
 
+// The error must be there, even as null: without it, a failed trade would read as done.
+const LandedSchema = z
+  .object({
+    meta: z
+      .object({ err: z.unknown(), logMessages: z.array(z.string()).nullish() })
+      .refine((meta) => meta.err !== undefined, { error: "no err field" }),
+  })
+  .nullable();
+
 export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
   const rpc = rpcFor(options);
   return {
@@ -85,7 +95,7 @@ export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
 
     async getSignatureStatus(sig): Promise<SignatureStatus | null> {
       const { value } = await rpc
-        // Recent transactions only: the sender follows a trade for about a minute and a half.
+        // Recent transactions only: a trade lands within about 30 seconds, or never.
         .getSignatureStatuses([signature(sig)], { searchTransactionHistory: false })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
       const status = SignatureStatusSchema.parse(value[0] ?? null);
@@ -96,6 +106,20 @@ export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
       return rpc
         .getBlockHeight({ commitment: COMMITMENT })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
+    },
+
+    async getLanded(sig): Promise<LandedTransaction | null> {
+      const landed = LandedSchema.parse(
+        await rpc
+          // Our transactions are version 0, the version with lookup tables.
+          .getTransaction(signature(sig), {
+            commitment: COMMITMENT,
+            encoding: "json",
+            maxSupportedTransactionVersion: 0,
+          })
+          .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) }),
+      );
+      return landed && { error: landed.meta.err, logs: landed.meta.logMessages ?? [] };
     },
   };
 }
