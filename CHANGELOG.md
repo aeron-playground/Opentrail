@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.0.7](https://github.com/aeron-playground/Opentrail/compare/v0.0.6...v0.0.7) (2026-12-22)
+
+
+### Features
+
+* **api:** add the groundwork for submitting trades ([#99](https://github.com/aeron-playground/Opentrail/issues/99)) ([9b9fed9](https://github.com/aeron-playground/Opentrail/commit/9b9fed901ca5638e7f87099ca1aeb43d076cce2c))
+* **api:** add the groundwork for swap quotes ([#94](https://github.com/aeron-playground/Opentrail/issues/94)) ([d40455e](https://github.com/aeron-playground/Opentrail/commit/d40455ed7296b226ae75e0f14e0c6b3bff0f9051))
+* **api:** add the platform fee settings and checks ([#92](https://github.com/aeron-playground/Opentrail/issues/92)) ([947ae85](https://github.com/aeron-playground/Opentrail/commit/947ae855121f77622f2edbd6d6079a0f883fa9f0))
+* **api:** end a live sign-in when its token expires ([#97](https://github.com/aeron-playground/Opentrail/issues/97)) ([29fbf12](https://github.com/aeron-playground/Opentrail/commit/29fbf12c1f792380a362c1592b21d9882fb58c7f))
+* **api:** get swap instructions from jupiter ([#90](https://github.com/aeron-playground/Opentrail/issues/90)) ([2e74027](https://github.com/aeron-playground/Opentrail/commit/2e740278fcff57677124524dd51f0a35962796a4))
+* **api:** quote a trade with post /v1/swaps/quote ([#95](https://github.com/aeron-playground/Opentrail/issues/95)) ([da9a142](https://github.com/aeron-playground/Opentrail/commit/da9a142ea90224c0f77942eae005b8b39510211e))
+* **solana:** build and check swap transactions ([#88](https://github.com/aeron-playground/Opentrail/issues/88)) ([17c5ab7](https://github.com/aeron-playground/Opentrail/commit/17c5ab79dd2435957b77804a3aa1f19fcd359293))
+
+
+### Bug fixes
+
+* **deps:** patch the next, sharp and source-map-js advisories ([#105](https://github.com/aeron-playground/Opentrail/issues/105)) ([587bf2f](https://github.com/aeron-playground/Opentrail/commit/587bf2fd11391a691d2b0636d922ec36079a0468))
+* **deps:** patch the vite, hono, undici and ws advisories ([#131](https://github.com/aeron-playground/Opentrail/issues/131)) ([21b6950](https://github.com/aeron-playground/Opentrail/commit/21b695056b05082e50fb6b5024dffa100d13ee0b))
+* **web:** close the live connection when a page is left ([#137](https://github.com/aeron-playground/Opentrail/issues/137)) ([ce6b03f](https://github.com/aeron-playground/Opentrail/commit/ce6b03fc8ed2d948b59ef38a79798a1af965dec4))
+* **web:** upgrade the privy web sdk to 3.53.1 ([#133](https://github.com/aeron-playground/Opentrail/issues/133)) ([b62f8fd](https://github.com/aeron-playground/Opentrail/commit/b62f8fd308383b1c56ff0a87b839f4a867dd89ff))
+
+
+### Documentation
+
+* **docs:** record how trades use jupiter's swap instructions ([#85](https://github.com/aeron-playground/Opentrail/issues/85)) ([e1c888c](https://github.com/aeron-playground/Opentrail/commit/e1c888ce30760dd8fc98d7bc33600c72de9a1807))
+
 ## [0.0.6](https://github.com/aeron-playground/Opentrail/compare/v0.0.5...v0.0.6) (2026-09-30)
 
 
