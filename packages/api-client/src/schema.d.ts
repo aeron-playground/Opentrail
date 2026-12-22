@@ -940,8 +940,8 @@ export interface components {
             transaction: string;
             /**
              * Format: date-time
-             * @description When this quote stops being accepted: 45 seconds after it was made.
-             * @example 2026-10-02T09:00:45.000Z
+             * @description When this quote stops being accepted: 20 seconds after it was made.
+             * @example 2026-10-02T09:00:20.000Z
              */
             expiresAt: string;
         };

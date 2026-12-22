@@ -46,7 +46,7 @@ beforeEach(async () => {
     providerFeeBps: 0,
     networkFeeLamports: 58_095n,
     transaction: "AQID",
-    expiresAt: new Date("2026-10-02T09:00:45.000Z"),
+    expiresAt: new Date("2026-10-02T09:00:20.000Z"),
   });
 });
 
@@ -109,7 +109,7 @@ describe("POST /v1/swaps/quote", () => {
       minOutRaw: "123000000000000000000",
       feeUsdcMicro: "25000",
       networkFeeLamports: "58095",
-      expiresAt: "2026-10-02T09:00:45.000Z",
+      expiresAt: "2026-10-02T09:00:20.000Z",
     });
   });
 
