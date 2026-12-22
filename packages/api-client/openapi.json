@@ -712,6 +712,77 @@
           "mint",
           "amountRaw"
         ]
+      },
+      "SwapStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The quote's id.",
+            "example": "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "built",
+              "submitted",
+              "confirmed",
+              "failed",
+              "expired"
+            ],
+            "description": "`built`: quoted, not submitted. `submitted`: sent, waiting to land. `confirmed`: done. `failed`: landed, but the swap failed. `expired`: never landed, and nothing was spent. It only moves forward.",
+            "example": "submitted"
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The transaction's signature on Solana; null until it's submitted."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "slippage",
+              "insufficient_sol",
+              "frozen",
+              "unknown",
+              null
+            ],
+            "description": "Why a `failed` trade failed. More may be added: show `message` for one you don't know."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What happened, in plain words, for a `failed` or `expired` trade."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "signature",
+          "reason",
+          "message"
+        ]
+      },
+      "SwapSubmitRequest": {
+        "type": "object",
+        "properties": {
+          "transaction": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The quote's transaction, signed by your wallet and otherwise unchanged, base64."
+          }
+        },
+        "required": [
+          "transaction"
+        ]
       }
     },
     "parameters": {}
@@ -1256,6 +1327,197 @@
           },
           "503": {
             "description": "`QUOTE_BUSY`: getting a price took too long. Try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/swaps/{id}/submit": {
+      "post": {
+        "tags": [
+          "Trading"
+        ],
+        "summary": "Submit a signed trade",
+        "description": "Checks that the transaction is exactly the one from the quote, signed by your wallet, then sends it and keeps sending it until it lands or no longer can. Follow it with the `swap.status` live message or `GET /v1/swaps/{id}`. Safe to call again: a trade already submitted answers with its status and isn't sent twice.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The `id` of the quote.",
+              "example": "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e"
+            },
+            "required": true,
+            "description": "The `id` of the quote.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwapSubmitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the trade stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`, or `TX_TAMPERED`: the transaction isn't the quote's, or your wallet's signature isn't valid. Nothing was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED`: the access token is missing, expired or not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: you have no trade with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`QUOTE_EXPIRED`: ask for a new quote. Nothing was sent. Or `WALLET_NOT_READY`: see GET /v1/me.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: more than 10 in a minute. Try again after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds until the next one is allowed.",
+                  "example": "20"
+                },
+                "required": true,
+                "description": "Seconds until the next one is allowed."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/swaps/{id}": {
+      "get": {
+        "tags": [
+          "Trading"
+        ],
+        "summary": "Get a trade's status",
+        "description": "Where one of your trades stands: the same fields as the `swap.status` live message.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The `id` of the quote.",
+              "example": "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e"
+            },
+            "required": true,
+            "description": "The `id` of the quote.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the trade stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwapStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the id isn't one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED`: the access token is missing, expired or not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: you have no trade with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WALLET_NOT_READY`: see GET /v1/me.",
             "content": {
               "application/json": {
                 "schema": {

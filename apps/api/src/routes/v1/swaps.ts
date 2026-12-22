@@ -1,10 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { SWAP_FAILURE_REASONS, SWAP_STATUSES } from "@repo/shared";
 import { isSolanaAddress } from "@repo/solana";
 import { ErrorBodySchema } from "../../lib/errors";
 import { createRouter } from "../../lib/router";
 import { type AuthEnv, BEARER_AUTH, requireAuth } from "../../middleware/auth";
 import { limitPerUser } from "../../middleware/rate-limit";
 import type { PrivyProvider } from "../../providers/privy/types";
+import type { SwapSubmit } from "../../services/swap-submit";
 import { HIGH_IMPACT_BPS, QUOTE_TTL_MS, type Quote, type SwapService } from "../../services/swaps";
 import type { UserService } from "../../services/users";
 
@@ -111,10 +113,47 @@ const QuoteSchema = z
   })
   .openapi("SwapQuote");
 
+const SwapSubmitRequestSchema = z
+  .object({
+    transaction: z.string().min(1).openapi({
+      description:
+        "The quote's transaction, signed by your wallet and otherwise unchanged, base64.",
+    }),
+  })
+  .openapi("SwapSubmitRequest");
+
+const SwapStatusSchema = z
+  .object({
+    id: z.uuid().openapi({
+      description: "The quote's id.",
+      example: "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e",
+    }),
+    status: z.enum(SWAP_STATUSES).openapi({
+      description:
+        "`built`: quoted, not submitted. `submitted`: sent, waiting to land. `confirmed`: done. " +
+        "`failed`: landed, but the swap failed. `expired`: never landed, and nothing was spent. " +
+        "It only moves forward.",
+      example: "submitted",
+    }),
+    signature: z.string().nullable().openapi({
+      description: "The transaction's signature on Solana; null until it's submitted.",
+    }),
+    reason: z.enum(SWAP_FAILURE_REASONS).nullable().openapi({
+      description:
+        "Why a `failed` trade failed. More may be added: show `message` for one you don't know.",
+    }),
+    message: z.string().nullable().openapi({
+      description: "What happened, in plain words, for a `failed` or `expired` trade.",
+    }),
+  })
+  .openapi("SwapStatus");
+
 const errorContent = { "application/json": { schema: ErrorBodySchema } };
 
 // Per person (spec 9.6): each quote asks Jupiter and Solana several times.
 export const QUOTES_PER_MINUTE = 30;
+// Each submit can send a real transaction.
+export const SUBMITS_PER_MINUTE = 10;
 
 const rateLimited = (perMinute: number) => ({
   description: `\`RATE_LIMITED\`: more than ${perMinute} in a minute. Try again after \`Retry-After\` seconds.`,
@@ -169,13 +208,83 @@ const quoteRoute = createRoute({
   },
 });
 
+const TradeParams = z.object({
+  id: z.uuid().openapi({
+    param: { name: "id", in: "path" },
+    description: "The `id` of the quote.",
+    example: "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e",
+  }),
+});
+const statusContent = { "application/json": { schema: SwapStatusSchema } };
+const unauthorized = {
+  description: "`UNAUTHORIZED`: the access token is missing, expired or not valid.",
+  content: errorContent,
+};
+const notFound = {
+  description: "`NOT_FOUND`: you have no trade with this id.",
+  content: errorContent,
+};
+
+const submitRoute = createRoute({
+  method: "post",
+  path: "/swaps/{id}/submit",
+  tags: ["Trading"],
+  summary: "Submit a signed trade",
+  description:
+    "Checks that the transaction is exactly the one from the quote, signed by your wallet, then " +
+    "sends it and keeps sending it until it lands or no longer can. Follow it with the " +
+    "`swap.status` live message or `GET /v1/swaps/{id}`. Safe to call again: a trade already " +
+    "submitted answers with its status and isn't sent twice.",
+  security: [{ [BEARER_AUTH]: [] }],
+  request: {
+    params: TradeParams,
+    body: { required: true, content: { "application/json": { schema: SwapSubmitRequestSchema } } },
+  },
+  responses: {
+    200: { description: "Where the trade stands.", content: statusContent },
+    400: {
+      description:
+        "`VALIDATION_FAILED`, or `TX_TAMPERED`: the transaction isn't the quote's, or your " +
+        "wallet's signature isn't valid. Nothing was sent.",
+      content: errorContent,
+    },
+    401: unauthorized,
+    404: notFound,
+    409: {
+      description:
+        "`QUOTE_EXPIRED`: ask for a new quote. Nothing was sent. Or `WALLET_NOT_READY`: see GET /v1/me.",
+      content: errorContent,
+    },
+    429: rateLimited(SUBMITS_PER_MINUTE),
+  },
+});
+
+const statusRoute = createRoute({
+  method: "get",
+  path: "/swaps/{id}",
+  tags: ["Trading"],
+  summary: "Get a trade's status",
+  description:
+    "Where one of your trades stands: the same fields as the `swap.status` live message.",
+  security: [{ [BEARER_AUTH]: [] }],
+  request: { params: TradeParams },
+  responses: {
+    200: { description: "Where the trade stands.", content: statusContent },
+    400: { description: "`VALIDATION_FAILED`: the id isn't one.", content: errorContent },
+    401: unauthorized,
+    404: notFound,
+    409: { description: "`WALLET_NOT_READY`: see GET /v1/me.", content: errorContent },
+  },
+});
+
 export type SwapDeps = {
   privy: Pick<PrivyProvider, "verifyAccessToken">;
   users: UserService;
   swaps: SwapService;
+  submits: SwapSubmit;
 };
 
-export function swapRoutes({ privy, users, swaps }: SwapDeps) {
+export function swapRoutes({ privy, users, swaps, submits }: SwapDeps) {
   const toJson = (quote: Quote) => ({
     ...quote,
     inAmountRaw: quote.inAmountRaw.toString(),
@@ -189,7 +298,8 @@ export function swapRoutes({ privy, users, swaps }: SwapDeps) {
   const router = createRouter<AuthEnv>();
   router.use("/swaps/*", requireAuth(privy));
   router.use(quoteRoute.path, limitPerUser({ limit: QUOTES_PER_MINUTE, windowMs: 60_000 }));
-  return router.openapi(quoteRoute, async (c) => {
+  router.use("/swaps/:id/submit", limitPerUser({ limit: SUBMITS_PER_MINUTE, windowMs: 60_000 }));
+  router.openapi(quoteRoute, async (c) => {
     const body = c.req.valid("json");
     // The wallet comes from the account, which got it from Privy: never from the request.
     const user = await users.getOrCreate(c.var.privyDid);
@@ -205,5 +315,22 @@ export function swapRoutes({ privy, users, swaps }: SwapDeps) {
     // Built for one person, and it expires: no cache may keep it.
     c.header("Cache-Control", "no-store");
     return c.json(toJson(quote), 200);
+  });
+  router.openapi(submitRoute, async (c) => {
+    const user = await users.getOrCreate(c.var.privyDid);
+    const status = await submits.submit({
+      userId: user.id,
+      wallet: user.walletAddress,
+      id: c.req.valid("param").id,
+      transaction: c.req.valid("json").transaction,
+    });
+    c.header("Cache-Control", "no-store");
+    return c.json(status, 200);
+  });
+  return router.openapi(statusRoute, async (c) => {
+    const user = await users.getOrCreate(c.var.privyDid);
+    const status = await submits.get({ userId: user.id, id: c.req.valid("param").id });
+    c.header("Cache-Control", "no-store");
+    return c.json(status, 200);
   });
 }

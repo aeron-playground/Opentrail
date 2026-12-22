@@ -318,6 +318,27 @@ describe("restarts", () => {
     expect(solana.sent).toHaveLength(0);
   });
 
+  test("resume tries again while the database doesn't answer", async () => {
+    await submitted();
+    let tries = 0;
+    const flaky = new Proxy(handle.db, {
+      get(db, key) {
+        if (key === "select" && ++tries <= 2) throw new Error("connection refused");
+        return Reflect.get(db, key);
+      },
+    });
+    const patient = createTxSender({
+      db: flaky,
+      solana,
+      logger: capturedLogger().logger,
+      publish: () => {},
+      wait: async (ms) => void waits.push(ms),
+    });
+    expect(await patient.resume()).toBe(1);
+    expect(waits.slice(0, 2)).toEqual([5_000, 5_000]);
+    await patient.stop();
+  });
+
   test("stop ends every loop and leaves the trade as submitted", async () => {
     const intent = await submitted();
     sender.follow(intent, trade.signed);

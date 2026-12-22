@@ -123,6 +123,9 @@ A status only moves forward, so a later message never goes back to an earlier st
 
 Reasons may be added later: show `message` for a reason you don't know.
 
+A message sent while you're disconnected is lost. After you connect again, read the trade with
+`GET /v1/swaps/{id}`: it answers with the same fields.
+
 ## Staying connected
 
 The server pings every 25 seconds, and drops a connection that didn't answer the last ping.

@@ -36,6 +36,10 @@ export function testAppDeps(overrides: Partial<AppDeps> = {}): AppDeps {
       candles: () => Promise.reject(new Error("This test has no token service")),
     },
     swaps: { quote: () => Promise.reject(new Error("This test has no swap service")) },
+    submits: {
+      submit: () => Promise.reject(new Error("This test has no submit service")),
+      get: () => Promise.reject(new Error("This test has no submit service")),
+    },
     ...overrides,
   };
 }

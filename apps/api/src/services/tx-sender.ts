@@ -17,6 +17,8 @@ const SLOW_LOOK_MS = 15_000;
 const EMPTY_LOOKS_TO_EXPIRE = 2;
 // The logs of a failed trade can arrive just after its status.
 const LOOKS_FOR_LOGS = 3;
+// How long `resume` waits for a database that doesn't answer yet.
+const RESUME_RETRY_MS = 5_000;
 
 export type TxSender = {
   /**
@@ -25,8 +27,8 @@ export type TxSender = {
    */
   follow(intent: SwapIntent, signed: string | null): void;
   /**
-   * Follows every trade an earlier process left as submitted, and gives their count. They aren't
-   * sent again: signed transactions are never stored.
+   * Follows every trade an earlier process left as submitted, and gives their count, trying until
+   * the database answers. They aren't sent again: signed transactions are never stored.
    */
   resume(): Promise<number>;
   /** Ends every loop. Trades still on their way stay submitted, for `resume` to pick up. */
@@ -179,11 +181,22 @@ export function createTxSender({
     follow,
 
     async resume() {
-      const left = await db.select().from(swapIntents).where(eq(swapIntents.status, "submitted"));
-      for (const intent of left) {
-        follow(intent, null);
+      while (!stopped) {
+        try {
+          const left = await db
+            .select()
+            .from(swapIntents)
+            .where(eq(swapIntents.status, "submitted"));
+          for (const intent of left) {
+            follow(intent, null);
+          }
+          return left.length;
+        } catch (error) {
+          logger.warn({ err: error }, "can't read the trades left to follow yet; trying again");
+          await Promise.race([wait(RESUME_RETRY_MS), stopping.promise]);
+        }
       }
-      return left.length;
+      return 0;
     },
 
     async stop() {
