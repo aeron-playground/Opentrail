@@ -129,7 +129,6 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
       sign: async (transaction) => {
         // Loading the account can have failed when the page opened.
         const signer = address ?? (await queryClient.fetchQuery(meQuery(api))).walletAddress;
-        signal.throwIfAborted();
         return auth.signTransaction(transaction, signer);
       },
       api,
