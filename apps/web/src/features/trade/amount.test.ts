@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SOL_FEE_RESERVE_LAMPORTS, SOL_LOW_LAMPORTS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import {
   amountText,
@@ -8,6 +9,7 @@ import {
   problemWith,
   receives,
   shareOf,
+  solCaution,
   spendable,
   wholeCents,
 } from "./amount";
@@ -98,9 +100,17 @@ describe("what can be spent", () => {
     expect(spendable("sell", JUP, balances)).toBe(77n);
   });
 
-  test("selling SOL keeps 0.005 SOL for network fees", () => {
-    expect(spendable("sell", SOL.mint, balances)).toBe(15_000_000n);
-    expect(spendable("sell", SOL.mint, { ...balances, sol: 4_000_000n })).toBe(0n);
+  test("selling SOL keeps 0.01 SOL for network fees", () => {
+    expect(spendable("sell", SOL.mint, balances)).toBe(10_000_000n);
+    for (const sol of [10_000_000n, 7_000_000n, 0n]) {
+      expect(spendable("sell", SOL.mint, { ...balances, sol })).toBe(0n);
+    }
+  });
+
+  test("the most expensive sale of all SOL still leaves enough to trade", () => {
+    // The signature, the highest priority fee at the most units, and four new accounts.
+    const mostUsed = 5_000n + 1_400_000n + 4n * 754_475n;
+    expect(SOL_LOW_LAMPORTS - mostUsed).toBeGreaterThanOrEqual(SOL_FEE_RESERVE_LAMPORTS);
   });
 
   test("a share is rounded down, and 100% is every last unit", () => {
@@ -117,36 +127,65 @@ describe("what can be spent", () => {
 });
 
 describe("problemWith", () => {
-  const enoughSol = 5_000_000n;
   test.each<[string, Parameters<typeof problemWith>[0], ReturnType<typeof problemWith>]>([
-    [
-      "a buy under $1",
-      { side: "buy", amountRaw: 999_999n, spendableRaw: 5_000_000n, solLamports: enoughSol },
-      "too_small",
-    ],
+    ["a buy under $1", { side: "buy", amountRaw: 999_999n, spendableRaw: 5_000_000n }, "too_small"],
     [
       "a buy of exactly $1, with exactly enough of both",
-      { side: "buy", amountRaw: 1_000_000n, spendableRaw: 1_000_000n, solLamports: enoughSol },
+      { side: "buy", amountRaw: 1_000_000n, spendableRaw: 1_000_000n },
       null,
     ],
-    [
-      "one unit too much",
-      { side: "sell", amountRaw: 78n, spendableRaw: 77n, solLamports: enoughSol },
-      "not_enough",
-    ],
-    [
-      "one lamport too little for the network fee",
-      { side: "sell", amountRaw: 77n, spendableRaw: 77n, solLamports: enoughSol - 1n },
-      "needs_sol",
-    ],
+    ["one unit too much", { side: "sell", amountRaw: 78n, spendableRaw: 77n }, "not_enough"],
     // Its worth depends on the price, which the API knows.
-    [
-      "a tiny sell",
-      { side: "sell", amountRaw: 1n, spendableRaw: 77n, solLamports: enoughSol },
-      null,
-    ],
+    ["a tiny sell", { side: "sell", amountRaw: 1n, spendableRaw: 77n }, null],
   ])("%s", (_, trade, expected) => {
     expect(problemWith(trade)).toBe(expected);
+  });
+});
+
+describe("what a trade leaves for network fees", () => {
+  const caution = (
+    solLamports: bigint,
+    changes: Partial<Parameters<typeof solCaution>[0]["quote"]> = {},
+  ) =>
+    solCaution({
+      solLamports,
+      quote: {
+        side: "buy",
+        mint: JUP,
+        inAmountRaw: "100000000",
+        networkFeeLamports: "10000",
+        accountRentLamports: "0",
+        ...changes,
+      },
+    });
+  const newAccount = { accountRentLamports: "754475" };
+
+  test("enough", () => {
+    expect(caution(20_000_000n, newAccount)).toBeNull();
+    expect(caution(10_000_000n, newAccount)).toBeNull();
+  });
+
+  test("low: below 0.01 SOL now, with enough left for the next trade", () => {
+    expect(caution(9_999_999n)).toBe("low");
+    expect(caution(7_000_000n, newAccount)).toBe("low");
+    expect(caution(5_010_000n)).toBe("low");
+  });
+
+  test("the next trade is refused: too little is left after the fee and the new accounts", () => {
+    expect(caution(5_009_999n)).toBe("stops_next");
+    expect(caution(5_500_000n)).toBe("low");
+    expect(caution(5_500_000n, newAccount)).toBe("stops_next");
+    expect(caution(5_500_000n, { ...newAccount, side: "sell" })).toBe("stops_next");
+  });
+
+  test("buying SOL is what helps, so it's never warned about", () => {
+    expect(caution(5_000_000n, { mint: SOL.mint })).toBeNull();
+  });
+
+  test("selling SOL also uses what is sold", () => {
+    const sale = { side: "sell", mint: SOL.mint, inAmountRaw: "10000000" } as const;
+    expect(caution(20_000_000n, sale)).toBeNull();
+    expect(caution(15_009_999n, sale)).toBe("stops_next");
   });
 });
 
