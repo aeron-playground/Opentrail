@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.11](https://github.com/aeron-playground/Opentrail/compare/v0.0.10...v0.0.11) (2026-12-23)
+
+
+### Features
+
+* **api:** let holders sell a token that can't be bought ([#169](https://github.com/aeron-playground/Opentrail/issues/169)) ([74ee6a1](https://github.com/aeron-playground/Opentrail/commit/74ee6a19d94ae48b312f4d227da6945434da6228))
+* **api:** pause trading with one switch ([#168](https://github.com/aeron-playground/Opentrail/issues/168)) ([bc8bed1](https://github.com/aeron-playground/Opentrail/commit/bc8bed16831d5bda8567f8ff181db2bcc804b551))
+* **web:** ask for a second yes for a large price impact ([#171](https://github.com/aeron-playground/Opentrail/issues/171)) ([bad7046](https://github.com/aeron-playground/Opentrail/commit/bad70469438f6326cf6b42af679b81fe31e75458))
+* **web:** keep enough SOL for the next trade ([#164](https://github.com/aeron-playground/Opentrail/issues/164)) ([9f7fcb7](https://github.com/aeron-playground/Opentrail/commit/9f7fcb78714085c409666806d60e041d1de6c25c))
+* **web:** say when trading is paused, and let holders sell ([#170](https://github.com/aeron-playground/Opentrail/issues/170)) ([9f2e009](https://github.com/aeron-playground/Opentrail/commit/9f2e009ea8907c892dd47d82b15f2e8d3f3feda3))
+
+
+### Bug fixes
+
+* **api:** never take a trade whose price expired ([#165](https://github.com/aeron-playground/Opentrail/issues/165)) ([df7e952](https://github.com/aeron-playground/Opentrail/commit/df7e9529b0a073f9eef170e2fe7491c69c248b7a))
+
 ## [0.0.10](https://github.com/aeron-playground/Opentrail/compare/v0.0.9...v0.0.10) (2026-12-23)
 
 
