@@ -10,7 +10,7 @@ import { explorerUrl } from "../../lib/explorer";
 import { Row } from "./row";
 import type { Progress, RunningTrade } from "./running-trade";
 import type { NotSent } from "./send-trade";
-import { costInSol, costInUsd, tradeWords } from "./trade-words";
+import { costInSol, costInUsd, doneWords, tradeWords } from "./trade-words";
 import { useSolPrice } from "./use-sol-price";
 
 type Action = "done" | "again" | "review" | "add-sol" | "explorer";
@@ -103,16 +103,14 @@ function resultOf({ quote, token, progress }: RunningTrade): Result {
             note: "You don't have to wait here. The trade goes on.",
             actions: [],
           };
-    case "confirmed": {
-      const { gives, getsAbout } = tradeWords(quote, token);
+    case "confirmed":
       return {
         look: "good",
-        words: quote.side === "buy" ? `Bought about ${getsAbout}` : `Sold ${gives}`,
+        words: doneWords(quote, token),
         note: "The exact amount is on the explorer.",
         actions: ["done", "explorer"],
         signature: progress.status.signature,
       };
-    }
     case "failed":
       return failed(progress.status);
     case "expired":
