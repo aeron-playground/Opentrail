@@ -1,6 +1,7 @@
 import { PauseCircleIcon } from "@phosphor-icons/react/PauseCircle";
 import { ERRORS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   type RefCallback,
@@ -17,6 +18,8 @@ import { isApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { useMediaQuery } from "../../lib/use-media-query";
 import { useAuth } from "../auth/auth-context";
+import { SIGN_IN_UNAVAILABLE, useSignIn } from "../auth/sign-in";
+import { tokenQueryKey } from "../tokens/query-keys";
 import type { TokenDetail } from "../tokens/use-token";
 import { useBalances } from "../wallet/use-balances";
 import type { Side } from "./amount";
@@ -37,15 +40,13 @@ const READ_MS = 1_000;
 export function TokenTrade({ token }: { token: TokenDetail }) {
   const wide = useMediaQuery(WIDE);
   const { trade } = useRunningTrade();
+  const { openSignIn } = useSignIn();
   const isMoney = token.mint === USDC.mint;
   const buyable = token.isListed && token.safety.level !== "high_risk" && !isMoney;
   const holding = useHolding(token.mint, !buyable && !isMoney);
   // A token can be taken off the list while a trade in it runs. That trade is still shown.
   if (buyable || holding === "some" || trade?.token.mint === token.mint) {
-    // A new start when buying ends: dollars typed for a buy must never turn into tokens.
-    return (
-      <OpenTrade key={buyable ? "both" : "sell"} token={token} wide={wide} sellOnly={!buyable} />
-    );
+    return <OpenTrade token={token} wide={wide} sellOnly={!buyable} />;
   }
   const words =
     holding === "loading" ? (
@@ -54,10 +55,18 @@ export function TokenTrade({ token }: { token: TokenDetail }) {
         <Skeleton className="h-5 w-48" />
       </div>
     ) : (
-      <p className="text-ink-2">
-        {ERRORS.TOKEN_NOT_SUPPORTED.message}
-        {holding === "signed-out" && " If you have some, sign in to sell it."}
-      </p>
+      <div className="flex flex-col items-start gap-4">
+        <p className="text-ink-2">
+          {ERRORS.TOKEN_NOT_SUPPORTED.message}
+          {holding === "signed-out" && " If you have some, sign in to sell it."}
+          {holding === "unavailable" && ` ${SIGN_IN_UNAVAILABLE}`}
+        </p>
+        {holding === "signed-out" && (
+          <Button variant="secondary" onClick={openSignIn}>
+            Sign in to sell
+          </Button>
+        )}
+      </div>
     );
   return wide ? (
     <TradeColumn label={`Trade ${token.symbol}`}>{words}</TradeColumn>
@@ -67,7 +76,10 @@ export function TokenTrade({ token }: { token: TokenDetail }) {
 }
 
 /** Whether the person has any of a token that can only be sold. */
-function useHolding(mint: string, wanted: boolean): "some" | "none" | "loading" | "signed-out" {
+function useHolding(
+  mint: string,
+  wanted: boolean,
+): "some" | "none" | "loading" | "signed-out" | "unavailable" {
   const { status } = useAuth();
   const { data, errorUpdateCount } = useBalances({
     // SOL is always in the answer.
@@ -78,7 +90,7 @@ function useHolding(mint: string, wanted: boolean): "some" | "none" | "loading" 
     return "none";
   }
   if (status !== "signed-in") {
-    return status === "unavailable" ? "none" : status;
+    return status;
   }
   if (data === undefined) {
     // Maybe some: a balance we can't read must not lock a holder out. The form tries again.
@@ -105,27 +117,31 @@ function OpenTrade({
   const { paused, checkAgain } = useTradingStatus();
   // Held here, above both places for the form, so turning a tablet keeps the amount and the price.
   // A trade that was made has used its price: this drops it, and the form asks for a new one.
-  const trade = useTrade(
-    token,
-    (wide || sheetOpen) && running === null && !paused,
-    sellOnly ? "sell" : "buy",
-  );
+  const trade = useTrade(token, (wide || sheetOpen) && running === null && !paused, sellOnly);
   const title = `Trade ${token.symbol}`;
 
-  // After signing out, the next person here may be someone else.
-  if (reviewing && trade.balance === "signed-out") {
+  // After signing out, the next person here may be someone else. When buying ends, the amount goes.
+  if (reviewing && (trade.balance === "signed-out" || trade.text === "")) {
     setReviewing(false);
   }
   const view = running !== null ? "result" : paused ? "paused" : reviewing ? "review" : "form";
 
-  // A price refused because of a pause: the status will say so too.
-  const refused =
-    trade.quote.state === "failed" && isApiError(trade.quote.error, "FEATURE_DISABLED");
+  // A price can be refused for something this page doesn't know yet: a pause, or a token that
+  // can't be bought any more. Looking again shows the right panel.
+  const refusal = trade.quote.state === "failed" ? trade.quote.error : null;
+  const isPause = isApiError(refusal, "FEATURE_DISABLED");
+  const isToken = isApiError(refusal, "TOKEN_NOT_SUPPORTED");
+  const queryClient = useQueryClient();
   useEffect(() => {
-    if (refused) {
+    if (isPause) {
       checkAgain();
     }
-  }, [refused, checkAgain]);
+  }, [isPause, checkAgain]);
+  useEffect(() => {
+    if (isToken) {
+      void queryClient.invalidateQueries({ queryKey: tokenQueryKey(token.mint) });
+    }
+  }, [isToken, queryClient, token.mint]);
 
   // The keyboard's place goes along to the next view, but isn't taken when the page opens.
   const place = useRef<HTMLElement | null>(null);
@@ -210,8 +226,8 @@ function OpenTrade({
         onAgain={backToForm}
         onReviewAgain={() => {
           backToForm();
-          // After another page the amount is gone, and there is nothing to review.
-          setReviewing(trade.text !== "");
+          // After another page the amount is gone: the check above then shows the form.
+          setReviewing(true);
         }}
       />
     ) : view === "paused" ? (
