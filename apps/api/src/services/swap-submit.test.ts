@@ -7,7 +7,8 @@ import { SOL, USDC } from "@repo/solana";
 import { type SignedTrade, signedTrade } from "../testing";
 import { createSwapSubmit, type SwapSubmit } from "./swap-submit";
 
-const NOW = new Date("2026-12-22T10:00:00.000Z");
+// The real time: the database looks at its own clock too.
+const NOW = new Date();
 const NOWHERE = "0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e";
 
 let handle: DbHandle;
@@ -46,7 +47,7 @@ beforeEach(async () => {
   });
 });
 
-// A quote made for Maya that is good for another second, unless told otherwise.
+// A quote made for Maya that is good for another minute, unless told otherwise.
 async function quoted(overrides: Partial<NewSwapIntent> = {}): Promise<string> {
   const [intent] = await handle.db
     .insert(swapIntents)
@@ -61,7 +62,7 @@ async function quoted(overrides: Partial<NewSwapIntent> = {}): Promise<string> {
       provider: "jupiter",
       messageHash: trade.messageHash,
       lastValidBlockHeight: 1_000n,
-      expiresAt: new Date(NOW.getTime() + 1_000),
+      expiresAt: new Date(NOW.getTime() + 60_000),
       ...overrides,
     })
     .returning();
@@ -120,6 +121,21 @@ describe("submit", () => {
   test("refuses a quote at the moment it expires", async () => {
     const id = await quoted({ expiresAt: NOW });
     expect(await refusal(submit(id))).toBe("QUOTE_EXPIRED");
+    expect(await row()).toMatchObject({ status: "built", signature: null });
+    expect(followed).toEqual([]);
+  });
+
+  test("refuses a quote that expired while the server waited, and sends nothing", async () => {
+    const expiresAt = new Date(NOW.getTime() - 1_000);
+    const waited = createSwapSubmit({
+      db: handle.db,
+      sender: { follow: (intent, signed) => void followed.push({ intent, signed }) },
+      // What the server's own first look said, before the wait.
+      now: () => new Date(expiresAt.getTime() - 1),
+    });
+    const id = await quoted({ expiresAt });
+    const request = { userId: maya, wallet: trade.wallet, id, transaction: trade.signed };
+    expect(await refusal(waited.submit(request))).toBe("QUOTE_EXPIRED");
     expect(await row()).toMatchObject({ status: "built", signature: null });
     expect(followed).toEqual([]);
   });
