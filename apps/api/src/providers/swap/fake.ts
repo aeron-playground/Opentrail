@@ -1,5 +1,11 @@
 // A swap provider for tests: routes are made up in memory, and nothing touches the network.
-import { AccountRole, type Address, address, getAddressDecoder } from "@solana/kit";
+import {
+  AccountRole,
+  type Address,
+  address,
+  getAddressDecoder,
+  type Instruction,
+} from "@solana/kit";
 import { type SwapProvider, SwapProviderError, type SwapRequest, type SwapRoute } from "./types";
 
 // Stands in for the swap program; nothing is ever sent to it.
@@ -15,11 +21,14 @@ const nthAddress = (n: number): Address => {
 export type FakeRouteOptions = Partial<Omit<SwapRoute, "parts">> & {
   // Accounts the swap instruction reads besides the wallet: more of them make a bigger transaction.
   extraAccounts?: number;
+  // Steps before and after the swap, such as opening an account and closing one.
+  setup?: Instruction[];
+  cleanup?: Instruction[];
 };
 
 /** A route that gives one output unit per input unit, keeping the slippage as its minimum. */
 export function fakeRoute(request: SwapRequest, options: FakeRouteOptions = {}): SwapRoute {
-  const { extraAccounts = 0, ...overrides } = options;
+  const { extraAccounts = 0, setup = [], cleanup = [], ...overrides } = options;
   const accounts = [
     { address: address(request.userPublicKey), role: AccountRole.WRITABLE_SIGNER },
     ...Array.from({ length: extraAccounts }, (_, n) => ({
@@ -36,9 +45,9 @@ export function fakeRoute(request: SwapRequest, options: FakeRouteOptions = {}):
     addressLookupTableAddresses: [],
     ...overrides,
     parts: {
-      setup: [],
+      setup,
       swap: { programAddress: FAKE_PROGRAM, accounts, data: new Uint8Array([1]) },
-      cleanup: [],
+      cleanup,
     },
   };
 }
