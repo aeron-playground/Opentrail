@@ -49,6 +49,7 @@ const WALLET = await someAddress();
 const TOKEN = await someAddress();
 const UNLISTED = await someAddress();
 const RISKY = await someAddress();
+const CAUTIOUS = await someAddress();
 const SWAP_PROGRAM = fakeRoute({
   inputMint: USDC.mint,
   outputMint: TOKEN,
@@ -88,15 +89,23 @@ beforeEach(async () => {
     { ...token, mint: SOL.mint, symbol: "SOL", decimals: 9, isListed: true, safetyLevel: "ok" },
     { ...token, mint: UNLISTED, symbol: "UNL", isListed: false, safetyLevel: "ok" },
     { ...token, mint: RISKY, symbol: "RSK", isListed: true, safetyLevel: "high_risk" },
+    { ...token, mint: CAUTIOUS, symbol: "CTN", isListed: true, safetyLevel: "caution" },
+    // In our table like in the real one, off the list.
+    { ...token, mint: USDC.mint, symbol: "USDC", isListed: false, safetyLevel: "ok" },
   ]);
 
   solana = createFakeSolana();
   solana.setSol(WALLET, 20_000_000n);
   solana.setToken(WALLET, USDC.mint, 500_000_000n);
-  solana.setToken(WALLET, TOKEN, 1_000_000_000n);
+  for (const mint of [TOKEN, UNLISTED, RISKY, CAUTIOUS]) {
+    solana.setToken(WALLET, mint, 1_000_000_000n);
+  }
   swaps = createFakeSwapProvider();
   prices = new Map([
     [TOKEN, "2"],
+    [UNLISTED, "2"],
+    [RISKY, "2"],
+    [CAUTIOUS, "2"],
     [SOL.mint, "150"],
   ]);
 });
@@ -278,6 +287,65 @@ describe("quote: a sell", () => {
   });
 });
 
+describe("quote: which tokens", () => {
+  test.each<[string, string, string, string]>([
+    ["with nothing wrong", TOKEN, "quoted", "quoted"],
+    ["marked caution", CAUTIOUS, "quoted", "quoted"],
+    ["marked high risk", RISKY, "TOKEN_NOT_SUPPORTED", "quoted"],
+    ["off the list", UNLISTED, "TOKEN_NOT_SUPPORTED", "quoted"],
+    ["we don't know", SWAP_PROGRAM, "TOKEN_NOT_SUPPORTED", "TOKEN_NOT_SUPPORTED"],
+    ["that is USDC itself", USDC.mint, "TOKEN_NOT_SUPPORTED", "TOKEN_NOT_SUPPORTED"],
+  ])("a token %s: someone who holds it can always get out", async (_, mint, buy, sell) => {
+    const outcome = (side: "buy" | "sell") =>
+      service()
+        .quote(request({ side, mint, amountRaw: 50_000_000n }))
+        .then(
+          () => "quoted",
+          (error: unknown) => (error instanceof AppError ? error.code : String(error)),
+        );
+    expect(await outcome("buy")).toBe(buy);
+    expect(await outcome("sell")).toBe(sell);
+  });
+});
+
+// Nobody refreshes the price of a token that left the list, so its last one says nothing.
+describe("quote: selling a token off the list", () => {
+  const sell = (amountRaw: bigint) =>
+    service().quote(request({ side: "sell", mint: UNLISTED, amountRaw }));
+  const routeGives = (expectedOutRaw: bigint) =>
+    swaps.respond((r) => fakeRoute(r, { expectedOutRaw, minOutRaw: expectedOutRaw - 5_000n }));
+
+  test.each([
+    ["makes it look like $0.00005", "0.000001"],
+    ["makes it look like $50 million", "1000000"],
+    ["is missing", null],
+  ])("goes through when the old price %s", async (_, price) => {
+    prices.delete(UNLISTED);
+    if (price !== null) prices.set(UNLISTED, price);
+    routeGives(25_000_000n);
+    expect(await sell(50_000_000n)).toMatchObject({ expectedOutRaw: 25_000_000n });
+  });
+
+  test.each<[string, bigint, string]>([
+    ["just under $1", 999_999n, "AMOUNT_TOO_SMALL"],
+    ["$1", 1_000_000n, "quoted"],
+    ["the maximum", 5_000_000_000n, "quoted"],
+    ["just over the maximum", 5_000_000_001n, "AMOUNT_TOO_LARGE"],
+  ])("a route that gives %s decides about the limits", async (_, out, expected) => {
+    routeGives(out);
+    const outcome = await sell(50_000_000n).then(
+      () => "quoted",
+      (error: unknown) => (error instanceof AppError ? error.code : String(error)),
+    );
+    expect(outcome).toBe(expected);
+  });
+
+  test("still can't sell more than the wallet holds", async () => {
+    expect(await refusal(sell(1_000_000_001n))).toBe("INSUFFICIENT_BALANCE");
+    expect(swaps.requests).toEqual([]);
+  });
+});
+
 describe("quote: the transaction's compute budget", () => {
   test("simulates with the most compute, then asks for what it used plus 10%, rounded up", async () => {
     solana.simulateWith(() => ({ error: null, unitsConsumed: 48_268n, logs: [] }));
@@ -415,10 +483,6 @@ describe("quote: too big for one transaction", () => {
 
 describe("quote: refusals", () => {
   test.each<[string, () => Partial<QuoteRequest>, ErrorCode]>([
-    ["a token we don't know", () => ({ mint: SWAP_PROGRAM }), "TOKEN_NOT_SUPPORTED"],
-    ["a token we don't list", () => ({ mint: UNLISTED }), "TOKEN_NOT_SUPPORTED"],
-    ["a high-risk token", () => ({ mint: RISKY }), "TOKEN_NOT_SUPPORTED"],
-    ["USDC for USDC", () => ({ mint: USDC.mint }), "TOKEN_NOT_SUPPORTED"],
     ["a buy under $1", () => ({ amountRaw: 999_999n }), "AMOUNT_TOO_SMALL"],
     ["a buy over the maximum", () => ({ amountRaw: 5_000_000_001n }), "AMOUNT_TOO_LARGE"],
     // 499,999 raw units at $2 per 10^6 is $0.999998.

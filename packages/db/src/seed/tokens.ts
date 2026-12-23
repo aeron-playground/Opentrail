@@ -1,6 +1,6 @@
 // The curated token list. Every entry is the output of `bun scripts/add-token.ts`, which checks it
 // against Jupiter's token data and the mint's own account on Solana. Never type one by hand.
-// To stop trading a token, move it to UNLISTED_TOKENS; never delete an entry.
+// To stop buys of a token, move it to UNLISTED_TOKENS: holders can still sell. Never delete one.
 import type { TokenProgram } from "@repo/solana";
 import type { NewToken } from "../schema/tokens";
 import { SAFETY_NOTES } from "./safety-notes";
@@ -14,7 +14,7 @@ export type SeedToken = {
   logoUrl: string | null;
 };
 
-// Shown, never traded: USDC is what people pay with.
+// Shown, never bought here. USDC is what people pay with, so it's never sold either.
 export const UNLISTED_TOKENS: readonly SeedToken[] = [
   {
     mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",

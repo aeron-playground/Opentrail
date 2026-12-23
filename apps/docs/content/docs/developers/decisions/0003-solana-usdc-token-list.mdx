@@ -5,7 +5,7 @@ description: Version 1 runs on Solana only, measures everything in USDC and trad
 
 ## Status
 
-Accepted on 2026-09-24.
+Accepted on 2026-09-24. Changed on 2026-12-23: holders can sell a token that can't be bought any more.
 
 ## Context
 
@@ -15,8 +15,11 @@ exposes them to scams and to tokens nobody can sell, and makes results hard to e
 ## Decision
 
 Version 1 supports Solana only. USDC is the currency people add, trade from and measure their
-results in. Only tokens on a reviewed list can be traded. Each token has a safety level, and a
-token that fails the checks can't be traded.
+results in. Only tokens on a reviewed list can be bought. Each token has a safety level, and a
+token that fails the checks can't be bought.
+
+Someone who already holds a token can still sell it after it fails the checks or leaves the list.
+At first such a token couldn't be traded at all, which locked holders in just when they wanted out.
 
 ## Consequences
 
