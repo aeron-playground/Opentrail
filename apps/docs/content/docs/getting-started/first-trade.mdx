@@ -3,4 +3,57 @@ title: Make your first trade
 description: Buy a token with USDC, then sell it again.
 ---
 
-This page isn't written yet. It will be written once trading works.
+You buy tokens with USDC, and selling them gives you USDC back. You need both USDC and a little SOL
+in your wallet first. See [Add funds](add-funds.mdx).
+
+## Buy a token
+
+1. Open **Explore** and pick a token.
+2. Type an amount in dollars, or press **$10**, **$50**, **$100** or **Max**. On a phone, press
+   **Buy** first.
+3. After a moment you see what you get for it. Press **Review buy**.
+4. Check the numbers, then press **Confirm buy**.
+
+Nothing is bought before you press Confirm.
+
+## What the review shows
+
+| Line | What it means |
+|---|---|
+| You pay | The dollars that leave your wallet. |
+| You get about | What you get at the price right now. |
+| At least | The least you can get. Below this, the trade fails. |
+| Platform fee | What %APP_NAME% takes. It's already part of the numbers above. |
+| Network fee, at most | What Solana can take, paid in SOL. |
+| New token accounts | A one-time cost, paid in SOL. See [Network fees](../how-it-works/network-fees.mdx). |
+
+The price refreshes by itself every 15 seconds. After a minute without a press or a change it
+pauses. Press **Refresh price** to go on.
+
+## After you confirm
+
+Your wallet signs the trade, %APP_NAME% sends it, and Solana confirms it. That usually takes a few
+seconds. You don't have to wait on the page: the trade goes on either way.
+
+The receipt says **about** what you got, because the price can move a little until the last moment.
+**View on explorer** opens the trade on Solscan, a public site, with the exact amounts.
+
+You can make one trade at a time. The next one can start as soon as this one is done.
+
+## Sell a token
+
+Open the token, press **Sell**, and choose how much of it to sell. The rest is the same: review,
+then confirm. If you sell SOL, a little of it stays in your wallet for network fees.
+
+## If a trade doesn't go through
+
+The page always says what happened, and what it cost.
+
+- **The price moved more than your slippage limit.** Slippage is how much worse the price may get
+  before the trade stops. Try again with the new price, or change the limit under **Details**.
+- **The network didn't pick up your trade in time.** Nothing was spent. Try again.
+- **Not enough SOL for network fees.** Add a little SOL.
+- **We lost the connection.** Wait, and keep the page open. It finds out whether your trade went
+  through before it lets you make another one. If you closed the page, check your balance first.
+
+A trade that fails on Solana still uses the network fee. You keep everything else.
