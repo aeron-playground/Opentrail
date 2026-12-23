@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.0.9](https://github.com/aeron-playground/Opentrail/compare/v0.0.8...v0.0.9) (2026-12-23)
+
+
+### Features
+
+* **api:** add a token to your balances ([#147](https://github.com/aeron-playground/Opentrail/issues/147)) ([d171d82](https://github.com/aeron-playground/Opentrail/commit/d171d82363c7d1e544db68e0c84b95a2edab6028))
+* **web:** add the trade panel ([#151](https://github.com/aeron-playground/Opentrail/issues/151)) ([a452763](https://github.com/aeron-playground/Opentrail/commit/a452763ff00368da6e0cc7d66a65782a9137d5f2))
+* **web:** work out trade amounts and prices ([#148](https://github.com/aeron-playground/Opentrail/issues/148)) ([e59378b](https://github.com/aeron-playground/Opentrail/commit/e59378bbe5f7f1af70dd6caee8496916bb7587c6))
+
+
+### Bug fixes
+
+* **api:** answer busy when a price would wait too long ([#146](https://github.com/aeron-playground/Opentrail/issues/146)) ([da870a3](https://github.com/aeron-playground/Opentrail/commit/da870a372fdc1e7bd8beb87130659a5df55b4a2c))
+* **deps:** patch the axios and es-toolkit advisories ([#155](https://github.com/aeron-playground/Opentrail/issues/155)) ([442fb0b](https://github.com/aeron-playground/Opentrail/commit/442fb0bd1b0200d562adfbe928bb46ecf1e88ea9))
+
+
+### Documentation
+
+* **docs:** record how trades were checked without money ([#150](https://github.com/aeron-playground/Opentrail/issues/150)) ([331993a](https://github.com/aeron-playground/Opentrail/commit/331993ab97ac8357e4a2d1c8620ad5c81ead9ce4))
+
 ## [0.0.8](https://github.com/aeron-playground/Opentrail/compare/v0.0.7...v0.0.8) (2026-12-22)
 
 
