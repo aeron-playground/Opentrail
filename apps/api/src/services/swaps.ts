@@ -168,7 +168,9 @@ export function createSwapService({
         throw new AppError("AMOUNT_TOO_SMALL");
       }
       if (value > BigInt(limits.maxTradeUsd) * MICRO_USDC_PER_USD) {
-        throw new AppError("AMOUNT_TOO_LARGE");
+        throw new AppError("AMOUNT_TOO_LARGE", {
+          message: `The maximum per trade is $${limits.maxTradeUsd.toLocaleString("en-US")} right now.`,
+        });
       }
       await checkBalances(request);
 

@@ -349,6 +349,11 @@ describe("quote: refusals", () => {
     expect(await handle.db.select().from(swapIntents)).toEqual([]);
   });
 
+  test("says how large a trade can be", async () => {
+    const tooLarge = service().quote(request({ amountRaw: 5_000_000_001n }));
+    await expect(tooLarge).rejects.toThrow("The maximum per trade is $5,000 right now.");
+  });
+
   test("refuses a sell of a token without a stored price", async () => {
     prices.delete(TOKEN);
     expect(await refusal(service().quote(request({ side: "sell" })))).toBe("QUOTE_UNAVAILABLE");
