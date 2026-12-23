@@ -510,6 +510,17 @@ describe("when it doesn't work", () => {
     expect(screen.getByText(/^You get about/)).toBeDefined();
   });
 
+  test("Try again is about the same trade, whichever button opened the sheet", async () => {
+    const { api } = await confirmed("buy", { width: 390 });
+    click("Close");
+    click("Sell");
+    api.setTrade({ status: "expired", message: SWAP_EXPIRED_MESSAGE });
+    await pass(2_000);
+    click("Try again");
+    expect(screen.getByLabelText("Amount in dollars")).toBe(amount());
+    expect(amount().value).toBe("100");
+  });
+
   test("closing the sheet puts it away, and keeps the amount", async () => {
     const { api } = await confirmed("buy", { width: 390 });
     api.setTrade({ status: "expired", message: SWAP_EXPIRED_MESSAGE });
