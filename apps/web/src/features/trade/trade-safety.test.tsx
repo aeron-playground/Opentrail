@@ -25,6 +25,7 @@ afterEach(() => {
 
 const PAUSED = "Trading is paused right now. Your tokens stay in your wallet.";
 const SELL_ONLY = "You can't buy this token here any more. You can still sell what you have.";
+const TICK_AGAIN = "The price impact went up. Tick the box again to go on.";
 const NOT_HERE = ERRORS.TOKEN_NOT_SUPPORTED.message;
 const noForm = () => expect(screen.queryByRole("textbox", { name: /^Amount/ })).toBeNull();
 
@@ -425,6 +426,66 @@ describe("a trade that moves the price a lot", () => {
     click("Show the price");
     await pass(200);
     expect(screen.getByText(/moves the price by 7\.2%/)).toBeDefined();
+  });
+
+  test("a press right after the number got worse was meant for the old one", async () => {
+    const { market } = await reviewing(720);
+    market.bps = 4_000;
+    for (let i = 0; i < 200 && tickLabel() !== "I accept a price impact of up to 40%."; i++) {
+      await pass(100);
+    }
+    expect(tickLabel()).toBe("I accept a price impact of up to 40%.");
+    fireEvent.click(tick() as HTMLElement);
+    expect(tick()?.checked).toBe(false);
+    expect(canConfirm()).toBe(false);
+    await pass(500);
+    fireEvent.click(tick() as HTMLElement);
+    expect(canConfirm()).toBe(true);
+  });
+
+  test("a new price with the same number doesn't stop the tick", async () => {
+    const { api } = await reviewing(720);
+    const asked = api.quoteRequests.length;
+    for (let i = 0; i < 200 && api.quoteRequests.length === asked; i++) {
+      await pass(100);
+    }
+    expect(api.quoteRequests).toHaveLength(asked + 1);
+    fireEvent.click(tick() as HTMLElement);
+    expect(tick()?.checked).toBe(true);
+  });
+
+  test("says so when a tick doesn't count any more, also to a screen reader", async () => {
+    const { market } = await reviewing(720);
+    fireEvent.click(tick() as HTMLElement);
+    expect(screen.queryByText(TICK_AGAIN)).toBeNull();
+    market.bps = 900;
+    await pass(15_500);
+    expect(screen.getByText(TICK_AGAIN).closest("[role=status]")).not.toBeNull();
+    fireEvent.click(tick() as HTMLElement);
+    expect(screen.queryByText(TICK_AGAIN)).toBeNull();
+  });
+
+  test("a tick keeps the price fresh for another minute", async () => {
+    await reviewing(720);
+    await pass(55_000, 1_000);
+    fireEvent.click(tick() as HTMLElement);
+    await pass(30_000, 1_000);
+    expect(canConfirm()).toBe(true);
+  });
+
+  test("a sell tells what the impact takes from what comes out", async () => {
+    const { api } = await tokenPage();
+    api.setQuotes((request) => Response.json(fakeQuote(request, { priceImpactBps: 720 })));
+    click("Sell");
+    type("50");
+    await pass(1_000);
+    click("Review sell");
+    await pass(600);
+    // 122.99 is what is left after 7.2%: 122.99 × 7.2 / 92.8 = 9.5424, rounded up.
+    expect(screen.getByText(/That costs you about \$9\.55\./)).toBeDefined();
+    expect((button("Confirm sell") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(tick() as HTMLElement);
+    expect((button("Confirm sell") as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("Back and a new review ask again", async () => {

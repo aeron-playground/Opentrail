@@ -9,7 +9,7 @@ import { costInSol, costInUsd, tradeWords } from "./trade-words";
 import { useSolPrice } from "./use-sol-price";
 import type { Trade, TradeToken } from "./use-trade";
 
-/** Confirm ignores presses this soon after a change: they were meant for what was there before. */
+/** Presses this soon after a change are ignored: they were meant for what was there before. */
 const SETTLE_MS = 500;
 
 /** The last look before a trade: what goes out, what comes in, and every cost. */
@@ -36,6 +36,7 @@ export function ReviewTrade({
       ? impactPercent(quote.priceImpactBps)
       : null;
   const agreed = impact === null || (accepted !== null && impact <= accepted);
+  const isMeant = usePressGuard(impact);
   return (
     <div className="flex flex-col gap-4">
       <h2 ref={headingRef} tabIndex={-1} className="font-semibold text-section outline-none">
@@ -51,15 +52,30 @@ export function ReviewTrade({
       </TradeMessage>
       <TradeCautions trade={trade} />
       {impact !== null && (
-        <label className="flex min-h-11 items-center gap-3">
-          <input
-            type="checkbox"
-            checked={agreed}
-            onChange={(event) => setAccepted(event.target.checked ? impact : null)}
-            className="size-5 shrink-0 accent-ink"
-          />
-          {`I accept a price impact of up to ${agreed ? accepted : impact}%.`}
-        </label>
+        <div>
+          <label className="flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(event) => {
+                trade.touch();
+                if (!event.target.checked) {
+                  setAccepted(null);
+                } else if (isMeant()) {
+                  setAccepted(impact);
+                }
+              }}
+              className="size-5 shrink-0 accent-ink"
+            />
+            {`I accept a price impact of up to ${agreed ? accepted : impact}%.`}
+          </label>
+          {/* Below the box, so the box stays where it is when this comes and goes. */}
+          <div role="status">
+            {!agreed && accepted !== null && (
+              <p className="text-ink-2">The price impact went up. Tick the box again to go on.</p>
+            )}
+          </div>
+        </div>
       )}
       {/* Side by side: when a line above pushes them down, Confirm never lands where Back was. */}
       <div className="flex gap-3">
@@ -101,6 +117,15 @@ function Costs({ quote, token }: { quote: Quote; token: TradeToken }) {
   );
 }
 
+/** Whether a press now is meant for `what`: it has been on the screen long enough to be read. */
+function usePressGuard(what: string | number | null): () => boolean {
+  const shown = useRef({ what, at: Number.POSITIVE_INFINITY });
+  useEffect(() => {
+    shown.current = { what, at: performance.now() };
+  }, [what]);
+  return () => shown.current.what === what && performance.now() - shown.current.at >= SETTLE_MS;
+}
+
 function ConfirmButton({
   quote,
   disabled,
@@ -110,19 +135,14 @@ function ConfirmButton({
   disabled: boolean;
   onConfirm: (quote: Quote) => void;
 }) {
-  // Which price has been on the screen since when.
-  const shown = useRef({ id: "", at: 0 });
-  useEffect(() => {
-    shown.current = { id: quote.id, at: performance.now() };
-  }, [quote.id]);
+  const isMeant = usePressGuard(quote.id);
   return (
     <Button
       variant={quote.side}
       disabled={disabled}
       className="flex-1"
       onClick={() => {
-        const { id, at } = shown.current;
-        if (id === quote.id && performance.now() - at >= SETTLE_MS) {
+        if (isMeant()) {
           onConfirm(quote);
         }
       }}
