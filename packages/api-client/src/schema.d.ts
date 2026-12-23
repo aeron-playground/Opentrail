@@ -533,7 +533,7 @@ export interface paths {
                         "application/json": components["schemas"]["SwapQuote"];
                     };
                 };
-                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED`, `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
+                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED` (a token that isn't listed or is high risk can't be bought, only sold), `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
                 400: {
                     headers: {
                         [name: string]: unknown;

@@ -107,13 +107,14 @@ export function createSwapService({
   limits,
   now = () => new Date(),
 }: SwapServiceDeps): SwapService {
-  // The token must be one we list, and not one marked high risk.
-  async function tradableToken(mint: string) {
+  // A buy needs a token we list and don't mark high risk; whoever holds any of ours can sell it.
+  async function tradableToken({ side, mint }: QuoteRequest) {
     if (mint === USDC.mint) {
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
     const [token] = await db.select().from(tokens).where(eq(tokens.mint, mint));
-    if (!token?.isListed || token.safetyLevel === "high_risk") {
+    const buyable = token?.isListed && token.safetyLevel !== "high_risk";
+    if (!token || (side === "buy" && !buyable)) {
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
     return token;
@@ -129,6 +130,17 @@ export function createSwapService({
       throw new AppError("QUOTE_UNAVAILABLE");
     }
     return marketValue(request.amountRaw, decimals, price.priceUsd);
+  }
+
+  function checkValue(micro: bigint): void {
+    if (micro < MIN_TRADE_MICRO_USDC) {
+      throw new AppError("AMOUNT_TOO_SMALL");
+    }
+    if (micro > BigInt(limits.maxTradeUsd) * MICRO_USDC_PER_USD) {
+      throw new AppError("AMOUNT_TOO_LARGE", {
+        message: `The maximum per trade is $${limits.maxTradeUsd.toLocaleString("en-US")} right now.`,
+      });
+    }
   }
 
   async function checkBalances(request: QuoteRequest): Promise<void> {
@@ -198,15 +210,11 @@ export function createSwapService({
 
   return {
     async quote(request) {
-      const token = await tradableToken(request.mint);
-      const value = await valueMicro(request, token.decimals);
-      if (value < MIN_TRADE_MICRO_USDC) {
-        throw new AppError("AMOUNT_TOO_SMALL");
-      }
-      if (value > BigInt(limits.maxTradeUsd) * MICRO_USDC_PER_USD) {
-        throw new AppError("AMOUNT_TOO_LARGE", {
-          message: `The maximum per trade is $${limits.maxTradeUsd.toLocaleString("en-US")} right now.`,
-        });
+      const token = await tradableToken(request);
+      // The price of a token off the list is no longer updated, so its route tells the value.
+      const valuedByRoute = request.side === "sell" && !token.isListed;
+      if (!valuedByRoute) {
+        checkValue(await valueMicro(request, token.decimals));
       }
       await checkBalances(request);
 
@@ -254,6 +262,9 @@ export function createSwapService({
       }
       if (!chosen) {
         throw new AppError("QUOTE_UNAVAILABLE");
+      }
+      if (valuedByRoute) {
+        checkValue(chosen.route.expectedOutRaw);
       }
       if (chosen.route.priceImpactBps >= HIGH_IMPACT_BPS && !request.acceptHighImpact) {
         throw new AppError("PRICE_IMPACT_TOO_HIGH");
