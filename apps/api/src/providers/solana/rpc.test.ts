@@ -82,6 +82,17 @@ describe("getTokenBalance", () => {
   });
 });
 
+describe("getAccountRent", () => {
+  test("asks what an account of this size must hold", async () => {
+    const { reader, payloads } = fakeServer({ result: 754_475 });
+    expect(await reader.getAccountRent(165)).toBe(754_475n);
+    expect(payloads[0]).toMatchObject({
+      method: "getMinimumBalanceForRentExemption",
+      params: [165n, { commitment: "confirmed" }],
+    });
+  });
+});
+
 describe("getTokenAccount", () => {
   // Trimmed from a real jsonParsed answer for a USDC account.
   const usdcAccount = (state: string, program = "spl-token") => ({

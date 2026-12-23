@@ -9,6 +9,7 @@ export {
   tokenProgramAt,
   USDC,
 } from "./mints";
+export { type OpenedTokenAccount, openedTokenAccounts } from "./opened-accounts";
 export { associatedTokenAddress } from "./token-account";
 export {
   type BuiltSwapTransaction,

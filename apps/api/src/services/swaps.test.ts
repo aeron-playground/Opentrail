@@ -5,12 +5,15 @@ import { AppError } from "@repo/server";
 import type { ErrorCode } from "@repo/shared";
 import { messageHash, SOL, USDC } from "@repo/solana";
 import {
+  AccountRole,
+  type Address,
   address,
   type Blockhash,
   generateKeyPairSigner,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
+  type Instruction,
 } from "@solana/kit";
 import { createFakeSolana, type FakeSolana } from "../providers/solana/fake";
 import type { Simulation } from "../providers/solana/types";
@@ -22,7 +25,10 @@ import { createSwapService, type QuoteRequest, type TradeLimits } from "./swaps"
 
 const NOW = new Date("2026-10-02T09:00:00.000Z");
 const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
-const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_PROGRAM: Address = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_2022_PROGRAM = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+const ASSOCIATED_TOKEN_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+const SYSTEM_PROGRAM = address("11111111111111111111111111111111");
 const LIMITS: TradeLimits = {
   maxTradeUsd: 5_000,
   minSolForFeesLamports: 5_000_000n,
@@ -102,7 +108,7 @@ const priceReader: PriceReader = {
     }),
 };
 
-function service(fees: FeeSettings = FEES_OFF) {
+function service(fees: FeeSettings = FEES_OFF, now = () => NOW) {
   return createSwapService({
     db: handle.db,
     solana,
@@ -110,7 +116,7 @@ function service(fees: FeeSettings = FEES_OFF) {
     fees,
     prices: priceReader,
     limits: LIMITS,
-    now: () => NOW,
+    now,
   });
 }
 
@@ -306,6 +312,89 @@ describe("quote: the transaction's compute budget", () => {
     const quote = await service().quote(request());
     // 5,000 + 53,095 units × 1,000,000 micro-lamports ÷ 1,000,000.
     expect(quote.networkFeeLamports).toBe(58_095n);
+  });
+});
+
+describe("quote: opening token accounts", () => {
+  // As Jupiter writes them: accounts are payer, account, owner, mint, system and token program.
+  const opens = (account: Address, mint: string, tokenProgram = TOKEN_PROGRAM): Instruction => ({
+    programAddress: ASSOCIATED_TOKEN_PROGRAM,
+    accounts: [
+      { address: WALLET, role: AccountRole.WRITABLE_SIGNER },
+      { address: account, role: AccountRole.WRITABLE },
+      ...[WALLET, address(mint), SYSTEM_PROGRAM, tokenProgram].map((at) => ({
+        address: at,
+        role: AccountRole.READONLY,
+      })),
+    ],
+    data: new Uint8Array([1]),
+  });
+  const closes = (account: Address): Instruction => ({
+    programAddress: TOKEN_PROGRAM,
+    accounts: [
+      { address: account, role: AccountRole.WRITABLE },
+      { address: WALLET, role: AccountRole.WRITABLE },
+      { address: WALLET, role: AccountRole.WRITABLE_SIGNER },
+    ],
+    data: new Uint8Array([9]),
+  });
+  let bought: Address;
+  let stop: Address;
+  beforeEach(async () => {
+    [bought, stop] = [await someAddress(), await someAddress()];
+  });
+  const hold = (account: Address) =>
+    solana.setTokenAccount(account, { mint: TOKEN, owner: WALLET, frozen: false });
+
+  test("tells what the account for a token bought the first time costs", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(754_475n);
+    expect(solana.rentReads).toEqual([165]);
+  });
+
+  test("adds the account of a stop on the way", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN), opens(stop, RISKY)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(1_508_950n);
+  });
+
+  test("an account the wallet already has costs nothing", async () => {
+    hold(bought);
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(0n);
+    expect(solana.rentReads).toEqual([]);
+  });
+
+  test("an account closed in the same trade costs nothing", async () => {
+    const parts = { setup: [opens(bought, SOL.mint)], cleanup: [closes(bought)] };
+    swaps.respond((r) => fakeRoute(r, parts));
+    const quote = await service().quote(request({ mint: SOL.mint }));
+    expect(quote.accountRentLamports).toBe(0n);
+  });
+
+  test("a trade that opens nothing asks Solana nothing about it", async () => {
+    await service().quote(request());
+    const reads = solana.reads;
+    expect((await service().quote(request())).accountRentLamports).toBe(0n);
+    expect(solana.reads - reads).toBe(7);
+  });
+
+  test("a Token-2022 account is a bit larger", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN, TOKEN_2022_PROGRAM)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(767_350n);
+    expect(solana.rentReads).toEqual([170]);
+  });
+
+  test("reads the cost once an hour, not for every price", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    let time = NOW.getTime();
+    const swapService = service(FEES_OFF, () => new Date(time));
+    await swapService.quote(request());
+    time += 59 * 60_000;
+    await swapService.quote(request());
+    expect(solana.rentReads).toEqual([165]);
+    time += 60_000;
+    await swapService.quote(request());
+    expect(solana.rentReads).toEqual([165, 165]);
   });
 });
 

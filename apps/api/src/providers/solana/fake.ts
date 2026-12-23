@@ -32,6 +32,8 @@ export type FakeSolana = SolanaReader & {
   setPriorityFees(fees: bigint[]): void;
   /** Every transaction simulated so far, in order. */
   readonly simulations: readonly string[];
+  /** The account sizes whose rent was read so far, in bytes. */
+  readonly rentReads: readonly number[];
   /** How many reads reached "Solana". */
   readonly reads: number;
   /** Makes the next reads fail, as if the RPC server were down. */
@@ -51,6 +53,7 @@ export function createFakeSolana(): FakeSolana {
     logs: [],
   });
   let priorityFees: bigint[] = [];
+  const rentReads: number[] = [];
   let reads = 0;
   let failure: Error | null = null;
 
@@ -80,6 +83,11 @@ export function createFakeSolana(): FakeSolana {
       return read(simulation(base64));
     },
     getRecentPriorityFees: () => read(priorityFees),
+    getAccountRent: (bytes) => {
+      rentReads.push(bytes);
+      // As on mainnet on 2026-12-23: 2,575 lamports a byte, with 128 bytes on top.
+      return read(BigInt(bytes + 128) * 2_575n);
+    },
     setSol: (owner, lamports) => {
       sol.set(owner, lamports);
     },
@@ -102,6 +110,7 @@ export function createFakeSolana(): FakeSolana {
       priorityFees = fees;
     },
     simulations,
+    rentReads,
     get reads() {
       return reads;
     },

@@ -170,6 +170,12 @@ export function createSolanaReader(options: SolanaReaderOptions): SolanaReader {
       return { mint, owner, frozen: state === "frozen" };
     },
 
+    async getAccountRent(bytes) {
+      return rpc
+        .getMinimumBalanceForRentExemption(BigInt(bytes), { commitment: COMMITMENT })
+        .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
+    },
+
     async getLatestBlockhash() {
       const { value } = await rpc
         .getLatestBlockhash({ commitment: COMMITMENT })
