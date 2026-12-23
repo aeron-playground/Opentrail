@@ -3,23 +3,19 @@
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { WarningCircleIcon } from "@phosphor-icons/react/WarningCircle";
 import { formatBps, formatTokenAmount } from "@repo/format";
-import { ERRORS, IMPACT_WARN_BPS, SLIPPAGE_BPS } from "@repo/shared";
+import { ERRORS, HIGH_IMPACT_BPS, IMPACT_WARN_BPS, SLIPPAGE_BPS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useRef } from "react";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { ApiError, isApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { localDecimalSign, solCaution } from "./amount";
+import { impactCost, localDecimalSign, type Quote, solCaution } from "./amount";
+import { costInUsd } from "./trade-words";
 import type { Trade, TradeToken } from "./use-trade";
 
 // Asking again gives the same answer to these.
-const FINAL_CODES = [
-  "TOKEN_NOT_SUPPORTED",
-  "AMOUNT_TOO_SMALL",
-  "AMOUNT_TOO_LARGE",
-  "PRICE_IMPACT_TOO_HIGH",
-];
+const FINAL_CODES = ["TOKEN_NOT_SUPPORTED", "AMOUNT_TOO_SMALL", "AMOUNT_TOO_LARGE"];
 
 export function TradeMessage({
   id,
@@ -75,7 +71,7 @@ export function TradeCautions({ trade }: { trade: Trade }) {
         </Caution>
       )}
       {quote.state === "ready" && quote.quote.priceImpactBps >= IMPACT_WARN_BPS && (
-        <Caution>{`This trade moves the price by ${formatBps(quote.quote.priceImpactBps)}.`}</Caution>
+        <Caution>{impactWords(quote.quote)}</Caution>
       )}
       {trade.slippageBps > SLIPPAGE_BPS.warnAbove && (
         <Caution>
@@ -84,6 +80,13 @@ export function TradeCautions({ trade }: { trade: Trade }) {
       )}
     </>
   );
+}
+
+// A small impact is told as a number; from the point where it needs a yes, also as money.
+function impactWords(quote: Quote): string {
+  const words = `This trade moves the price by ${formatBps(quote.priceImpactBps)}.`;
+  const cost = quote.priceImpactBps >= HIGH_IMPACT_BPS ? impactCost(quote) : null;
+  return cost === null ? words : `${words} That costs you about ${costInUsd(cost)}.`;
 }
 
 type Action = { label: string; onClick: () => void } | { label: string; to: "/deposit" };
@@ -148,6 +151,9 @@ function quoteAction(error: Error, trade: Trade): Action | undefined {
   }
   if (isApiError(error, "INSUFFICIENT_BALANCE")) {
     return trade.side === "buy" ? ADD_FUNDS : undefined;
+  }
+  if (isApiError(error, "PRICE_IMPACT_TOO_HIGH")) {
+    return { label: "Show the price", onClick: trade.acceptImpact };
   }
   return FINAL_CODES.some((code) => isApiError(error, code))
     ? undefined

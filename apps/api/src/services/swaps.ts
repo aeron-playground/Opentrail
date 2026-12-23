@@ -4,7 +4,7 @@
 import { type Database, type SwapSide, swapIntents, tokens } from "@repo/db";
 import { marketValue } from "@repo/pnl";
 import { AppError } from "@repo/server";
-import { MICRO_USDC_PER_USD, MIN_TRADE_MICRO_USDC } from "@repo/shared";
+import { HIGH_IMPACT_BPS, MICRO_USDC_PER_USD, MIN_TRADE_MICRO_USDC } from "@repo/shared";
 import {
   associatedTokenAddress,
   buildSwapTransaction,
@@ -26,8 +26,6 @@ import type { PriceReader } from "./prices";
 export const QUOTE_TTL_MS = 20_000;
 // Asked in this order: fewer accounts make a smaller transaction (ADR 0019).
 export const MAX_ACCOUNTS_STEPS = [54, 40, 30] as const;
-// At or above it, the person must confirm a second time.
-export const HIGH_IMPACT_BPS = 500;
 // The most compute units a transaction may use: the first simulation runs with it.
 const MAX_COMPUTE_UNITS = 1_400_000;
 // Solana's fee for the one signature a trade carries.
