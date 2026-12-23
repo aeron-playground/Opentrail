@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { ApiError, createWebApi, isApiError, unwrap } from "./api";
 
 function recordingFetch(response: () => Response) {
@@ -27,6 +27,56 @@ describe("createWebApi", () => {
     const api = createWebApi("http://api.test", async () => null, recorder.fetch);
     await api.GET("/v1/health");
     expect(recorder.requests[0]?.headers.get("authorization")).toBeNull();
+  });
+
+  test("gives up when the access token never comes", async () => {
+    jest.useFakeTimers();
+    try {
+      const recorder = recordingFetch(health);
+      const api = createWebApi("http://api.test", () => new Promise(() => {}), recorder.fetch);
+      const answer = api.GET("/v1/health").then(
+        () => "answered",
+        (error: Error) => error.message,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      jest.advanceTimersByTime(20_000);
+      const outcome = await Promise.race([
+        answer,
+        new Promise<string>((resolve) => setImmediate(() => resolve("still waiting"))),
+      ]);
+      expect(outcome).toBe("The API didn't answer in time.");
+      expect(recorder.requests).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("gives up on a request that hangs, and cancels it", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      const api = createWebApi(
+        "http://api.test",
+        async () => null,
+        (_, init) => {
+          signal = init?.signal;
+          return new Promise(() => {});
+        },
+      );
+      const answer = api.GET("/v1/health").then(
+        () => "answered",
+        (error: Error) => error.message,
+      );
+      // Lets the request leave before the clock moves.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      jest.advanceTimersByTime(19_999);
+      expect(signal?.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(signal?.aborted).toBe(true);
+      expect(await answer).toBe("The API didn't answer in time.");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

@@ -20,23 +20,45 @@ export function isApiError(error: unknown, code: string): error is ApiError {
   return error instanceof ApiError && error.code === code;
 }
 
+// A connection can hang without failing. After this long, the screen says so instead of waiting.
+const TIMEOUT_MS = 20_000;
+
+type Send = (request: Request, init?: RequestInit) => Promise<Response>;
+
+const withTimeLimit =
+  (send: Send): Send =>
+  async (request) => {
+    const limit = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("The API didn't answer in time.");
+        limit.abort(error);
+        reject(error);
+      }, TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([send(request, { signal: limit.signal }), tooLate]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
 // Every request carries the person's access token when they're signed in.
 export function createWebApi(
   baseUrl: string,
   getAccessToken: () => Promise<string | null>,
-  fetchImpl?: (request: Request) => Promise<Response>,
+  fetchImpl: Send = (request, init) => fetch(request, init),
 ): ApiClient {
-  const client = createApiClient(baseUrl, fetchImpl ? { fetch: fetchImpl } : {});
-  client.use({
-    async onRequest({ request }) {
-      const token = await getAccessToken();
-      if (token) {
-        request.headers.set("Authorization", `Bearer ${token}`);
-      }
-      return request;
-    },
-  });
-  return client;
+  // Asking for the token is inside the time limit too: signing in is another service.
+  const send: Send = async (request, init) => {
+    const token = await getAccessToken();
+    if (token) {
+      request.headers.set("Authorization", `Bearer ${token}`);
+    }
+    return fetchImpl(request, init);
+  };
+  return createApiClient(baseUrl, { fetch: withTimeLimit(send) });
 }
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
