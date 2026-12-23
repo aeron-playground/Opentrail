@@ -44,7 +44,7 @@ export async function tokenPage({
   meFails?: boolean;
   sol?: bigint;
   jup?: bigint;
-} & Pick<ApiOptions, "details" | "tradingPaused" | "balancesFail"> = {}) {
+} & Pick<ApiOptions, "details" | "tradingPaused" | "statusFails" | "balancesFail"> = {}) {
   setScreenWidth(width);
   const auth = createFakeAuth({ status: signedIn ? "signed-in" : "signed-out" });
   const api = createFakeApi({

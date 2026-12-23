@@ -63,6 +63,18 @@ describe("while trading is paused", () => {
     expect(screen.getByText(PAUSED)).toBeDefined();
   });
 
+  test("no price is asked for while it lasts", async () => {
+    const { api } = await tokenPage();
+    type("100");
+    await pass(1_000);
+    api.setTradingPaused(true);
+    await pass(25_000);
+    expect(screen.getByText(PAUSED)).toBeDefined();
+    const asked = api.requests.length;
+    await pass(25_000);
+    expect(api.requests).toHaveLength(asked);
+  });
+
   test("an open sheet stays open and says it", async () => {
     const { api } = await tokenPage({ width: 390 });
     click("Buy");
@@ -87,7 +99,7 @@ describe("while trading is paused", () => {
     act(() => amount().focus());
     api.setTradingPaused(true);
     await pass(61_000, 1_000);
-    expect(document.activeElement?.textContent).toContain(PAUSED);
+    expect(document.activeElement).toBe(screen.getByText(PAUSED));
   });
 
   test("the keyboard's place isn't taken from the rest of the page", async () => {
@@ -113,13 +125,22 @@ describe("while trading is paused", () => {
     await pass(200);
     expect(screen.getByText(PAUSED)).toBeDefined();
   });
+
+  test("on a phone, a trade that runs is still behind the bar", async () => {
+    const { api } = await confirmed("buy", { width: 390 });
+    click("Close");
+    api.setTradingPaused(true);
+    await pass(61_000, 1_000);
+    click("Buy");
+    await pass(200);
+    expect(screen.getByRole("heading", { name: /longer than usual|Waiting for/ })).toBeDefined();
+  });
 });
 
 describe("when nobody can tell if trading is paused", () => {
   test("a trade can be made: the API refuses it anyway while it's paused", async () => {
-    const { api } = await tokenPage();
-    api.setStatusFail(true);
-    await pass(61_000, 1_000);
+    await tokenPage({ statusFails: true });
+    await pass(5_000);
     type("100");
     await pass(1_000);
     expect((button("Review buy") as HTMLButtonElement).disabled).toBe(false);
