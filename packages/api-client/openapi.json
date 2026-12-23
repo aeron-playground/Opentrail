@@ -78,6 +78,27 @@
           "checks"
         ]
       },
+      "Status": {
+        "type": "object",
+        "properties": {
+          "trading": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "False while trading is paused: quotes answer `FEATURE_DISABLED`. A trade that was already quoted can still be submitted until its quote expires.",
+                "example": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "trading"
+        ]
+      },
       "Me": {
         "type": "object",
         "properties": {
@@ -825,6 +846,27 @@
         }
       }
     },
+    "/v1/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "What is turned on right now",
+        "description": "Says whether trading is on or paused, so an app can tell people before they start a trade.",
+        "responses": {
+          "200": {
+            "description": "What is on and what is paused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me": {
       "get": {
         "tags": [
@@ -1355,7 +1397,7 @@
             }
           },
           "503": {
-            "description": "`QUOTE_BUSY`: getting a price took too long. Try again.",
+            "description": "`QUOTE_BUSY`: getting a price took too long, try again. Or `FEATURE_DISABLED`: trading is paused, see GET /v1/status.",
             "content": {
               "application/json": {
                 "schema": {

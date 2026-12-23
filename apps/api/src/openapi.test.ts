@@ -20,6 +20,7 @@ test("serves an OpenAPI 3.1 document with every route and the shared error shape
   expect(document.info).toMatchObject({ title: `${APP_NAME} API`, version: "1" });
   expect(Object.keys(document.paths)).toEqual([
     "/v1/health",
+    "/v1/status",
     "/v1/me",
     "/v1/me/balances",
     "/v1/usernames/suggest",
@@ -40,6 +41,7 @@ test("serves an OpenAPI 3.1 document with every route and the shared error shape
     "Health",
     "Me",
     "MeUpdate",
+    "Status",
     "SwapQuote",
     "SwapQuoteRequest",
     "SwapStatus",

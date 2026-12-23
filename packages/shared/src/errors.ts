@@ -27,6 +27,8 @@ export const ERRORS = {
   },
   // Too many requests from one person in a short time. The answer carries Retry-After.
   RATE_LIMITED: { status: 429, message: "Too many requests. Try again in a few seconds." },
+  // Turned off by us for now, such as trading while a bug is fixed. GET /v1/status says what is on.
+  FEATURE_DISABLED: { status: 503, message: "This is paused right now." },
   // Trading. The app shows the token's name around these messages.
   // Not listed, or marked high risk.
   TOKEN_NOT_SUPPORTED: { status: 400, message: "This token isn't available to trade." },

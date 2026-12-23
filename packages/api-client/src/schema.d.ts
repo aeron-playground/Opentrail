@@ -52,6 +52,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is turned on right now
+         * @description Says whether trading is on or paused, so an app can tell people before they start a trade.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What is on and what is paused. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Status"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -580,7 +619,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description `QUOTE_BUSY`: getting a price took too long. Try again. */
+                /** @description `QUOTE_BUSY`: getting a price took too long, try again. Or `FEATURE_DISABLED`: trading is paused, see GET /v1/status. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -797,6 +836,15 @@ export interface components {
             checks: {
                 /** @enum {string} */
                 database: "ok" | "down";
+            };
+        };
+        Status: {
+            trading: {
+                /**
+                 * @description False while trading is paused: quotes answer `FEATURE_DISABLED`. A trade that was already quoted can still be submitted until its quote expires.
+                 * @example true
+                 */
+                enabled: boolean;
             };
         };
         Me: {

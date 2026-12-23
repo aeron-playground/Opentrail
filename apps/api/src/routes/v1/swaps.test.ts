@@ -4,7 +4,7 @@ import { createTestDb } from "@repo/db/testing";
 import { AppError } from "@repo/server";
 import { ERRORS, type ErrorCode } from "@repo/shared";
 import { USDC } from "@repo/solana";
-import { createApp } from "../../app";
+import { type AppDeps, createApp } from "../../app";
 import { createFakePrivy, type FakePrivy, fakeSolanaAddress } from "../../providers/privy/fake";
 import type { SwapStatusView } from "../../services/swap-status";
 import type { SwapSubmit } from "../../services/swap-submit";
@@ -68,7 +68,7 @@ beforeEach(async () => {
   });
 });
 
-function testApp() {
+function testApp(overrides: Partial<AppDeps> = {}) {
   const { logger } = capturedLogger();
   const swaps: SwapService = {
     quote: (request) => {
@@ -93,6 +93,7 @@ function testApp() {
       users: createUserService({ db: database.db, privy, logger }),
       swaps,
       submits,
+      ...overrides,
     }),
   );
 }
@@ -214,6 +215,7 @@ describe("POST /v1/swaps/quote", () => {
     ["PRICE_IMPACT_TOO_HIGH", 400],
     ["QUOTE_UNAVAILABLE", 502],
     ["QUOTE_BUSY", 503],
+    ["FEATURE_DISABLED", 503],
   ])("answers the service's %s with status %i", async (code, status) => {
     answer = () => Promise.reject(new AppError(code));
     const person = privy.signIn();
@@ -232,6 +234,21 @@ const call = (method: "GET" | "POST", path: string, token?: string, body?: unkno
   });
 
 describe("POST /v1/swaps/{id}/submit", () => {
+  // Its price lives 20 seconds, so a pause is complete soon after; until then nobody is cut off.
+  test("takes a trade that was quoted before trading was paused", async () => {
+    const person = privy.signIn();
+    const response = await testApp({ tradingEnabled: false }).request(
+      `/v1/swaps/${TRADE_ID}/submit`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${person.token}` },
+        body: JSON.stringify({ transaction: "AQID" }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(submitted).toHaveLength(1);
+  });
+
   test("submits for the signed-in person, whatever wallet the request names", async () => {
     const person = privy.signIn();
     const response = await call("POST", `${TRADE_ID}/submit`, person.token, {

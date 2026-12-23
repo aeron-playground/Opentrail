@@ -54,6 +54,7 @@ const swaps = createSwapService({
   fees,
   prices,
   limits: {
+    tradingEnabled: env.TRADING_ENABLED,
     maxTradeUsd: env.MAX_TRADE_USD,
     minSolForFeesLamports: env.MIN_SOL_FOR_FEES_LAMPORTS,
     maxPriorityFeeMicroLamports: env.MAX_PRIORITY_FEE_MICROLAMPORTS,
@@ -75,6 +76,7 @@ const tokens = createTokenService({ db: database.db });
 const app = createApp({
   logger,
   corsOrigins: env.CORS_ORIGINS,
+  tradingEnabled: env.TRADING_ENABLED,
   checkDatabase: database.ping,
   privy,
   users,
@@ -95,7 +97,14 @@ const forwarding = [
   }),
 ];
 const server = Bun.serve(serveOptions({ app, hub, port: env.PORT }));
-logger.info({ port: server.port, fees: fees.enabled ? `${fees.bps} bps` : "off" }, "API started");
+logger.info(
+  {
+    port: server.port,
+    fees: fees.enabled ? `${fees.bps} bps` : "off",
+    trading: env.TRADING_ENABLED ? "on" : "paused",
+  },
+  "API started",
+);
 sender.start();
 
 // Hosts send SIGTERM before they replace the process: tell live connections to come back later,

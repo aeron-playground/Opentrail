@@ -1,4 +1,12 @@
 {
   "title": "Developers",
-  "pages": ["architecture", "local-setup", "contributing", "api", "websocket-protocol", "decisions"]
+  "pages": [
+    "architecture",
+    "local-setup",
+    "contributing",
+    "api",
+    "websocket-protocol",
+    "pause-trading",
+    "decisions"
+  ]
 }

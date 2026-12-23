@@ -208,7 +208,9 @@ const quoteRoute = createRoute({
       content: errorContent,
     },
     503: {
-      description: "`QUOTE_BUSY`: getting a price took too long. Try again.",
+      description:
+        "`QUOTE_BUSY`: getting a price took too long, try again. Or `FEATURE_DISABLED`: trading is " +
+        "paused, see GET /v1/status.",
       content: errorContent,
     },
   },
