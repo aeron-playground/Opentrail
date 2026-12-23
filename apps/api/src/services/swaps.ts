@@ -113,11 +113,11 @@ export function createSwapService({
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
     const [token] = await db.select().from(tokens).where(eq(tokens.mint, mint));
-    const buyable = token?.isListed && token.safetyLevel !== "high_risk";
+    const buyable = token?.isListed === true && token.safetyLevel !== "high_risk";
     if (!token || (side === "buy" && !buyable)) {
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
-    return token;
+    return { decimals: token.decimals, buyable };
   }
 
   // What the trade is worth in micro-USDC: a buy spends USDC; a sell is valued at the stored price.
@@ -214,8 +214,8 @@ export function createSwapService({
         throw new AppError("FEATURE_DISABLED");
       }
       const token = await tradableToken(request);
-      // The price of a token off the list is no longer updated, so its route tells the value.
-      const valuedByRoute = request.side === "sell" && !token.isListed;
+      // Our price of a token nobody can buy may be old, and must not lock its holders in.
+      const valuedByRoute = !token.buyable;
       if (!valuedByRoute) {
         checkValue(await valueMicro(request, token.decimals));
       }

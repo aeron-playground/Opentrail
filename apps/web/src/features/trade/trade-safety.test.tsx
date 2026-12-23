@@ -3,6 +3,7 @@ import { ERRORS } from "@repo/shared";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { pass } from "../../test/fake-clock";
 import { setScreenWidth } from "../../test/screen";
+import { SIGN_IN_UNAVAILABLE } from "../auth/sign-in";
 import { tokenQueryKey } from "../tokens/query-keys";
 
 // First: it stands in for the chart, which draws on a canvas that the test page doesn't have.
@@ -198,11 +199,21 @@ describe.each(CLOSED)("a token that is %s", (_, change) => {
     expect(api.quoteRequests).toEqual([]);
   });
 
-  test("signed out: says that holders can sign in to sell", async () => {
-    const { api } = await tokenPage({ details, signedIn: false });
+  test.each([1280, 390])("signed out: holders can sign in to sell, %d px wide", async (width) => {
+    const { api } = await tokenPage({ details, signedIn: false, width });
     expect(screen.getByText(`${NOT_HERE} If you have some, sign in to sell it.`)).toBeDefined();
     noForm();
     expect(api.requests.map(({ url }) => new URL(url).pathname)).not.toContain("/v1/me/balances");
+    click("Sign in to sell");
+    await pass(200);
+    expect(screen.getByLabelText("Email")).toBeDefined();
+  });
+
+  test("when sign-in can't load: says so, because the person may hold some", async () => {
+    const { auth } = await tokenPage({ details, signedIn: false });
+    await act(async () => auth.setState({ status: "unavailable" }));
+    expect(screen.getByText(`${NOT_HERE} ${SIGN_IN_UNAVAILABLE}`)).toBeDefined();
+    noButton("Sign in to sell");
   });
 });
 
@@ -222,20 +233,71 @@ describe("a token that can't be bought any more", () => {
     expect((button("Review sell") as HTMLButtonElement).disabled).toBe(false);
   });
 
+  // What a refreshed page finds out while the person is here.
+  async function endBuying({ queryClient }: Awaited<ReturnType<typeof tokenPage>>) {
+    await act(async () => {
+      queryClient.setQueryData(tokenQueryKey(JUP), (token: object) => ({ ...token, ...closed }));
+    });
+    await pass(1_000);
+  }
+
   test("dollars typed for a buy never turn into tokens for a sell", async () => {
     const page = await tokenPage();
     type("100");
     await pass(1_000);
-    await act(async () => {
-      page.queryClient.setQueryData(tokenQueryKey(JUP), (token: object) => ({
-        ...token,
-        ...closed,
-      }));
-    });
+    await endBuying(page);
+    expect(screen.getByText(SELL_ONLY)).toBeDefined();
+    expect(amount().value).toBe("");
+    expect(amount().labels?.[0]?.textContent).toBe("Amount in JUP");
+    expect(page.api.quoteRequests.map(({ side }) => side)).toEqual(["buy"]);
+  });
+
+  test("a buy in review goes back to the form, without its amount", async () => {
+    const page = await review();
+    await endBuying(page);
+    expect(screen.getByText(SELL_ONLY)).toBeDefined();
+    expect(amount().value).toBe("");
+    noButton("Confirm buy");
+    noButton("Confirm sell");
+  });
+
+  test("an amount typed for a sell stays", async () => {
+    const page = await tokenPage();
+    click("Sell");
+    type("50");
+    await pass(1_000);
+    await endBuying(page);
+    expect(screen.getByText(SELL_ONLY)).toBeDefined();
+    expect(amount().value).toBe("50");
+  });
+
+  test.each([1280, 390])("a sell in review goes on, %d px wide", async (width) => {
+    const page = await review("sell", { width });
+    await endBuying(page);
+    expect(heading("Review your sell")).toBeDefined();
+    click("Confirm sell");
+    await pass(0);
+    expect(page.api.submits).toHaveLength(1);
+  });
+
+  test("a result that is on the screen stays", async () => {
+    const page = await confirmed("sell");
+    page.api.setTrade({ status: "confirmed" });
+    await pass(4_000);
+    expect(heading("Sold 50 JUP")).toBeDefined();
+    await endBuying(page);
+    expect(heading("Sold 50 JUP")).toBeDefined();
+  });
+
+  test("a buy refused for that reason looks at the token again, and offers the sell", async () => {
+    const changes: Record<string, object> = {};
+    const { api } = await tokenPage({ details: changes });
+    changes[JUP] = closed;
+    api.setQuotes(() => errorResponse(400, "TOKEN_NOT_SUPPORTED"));
+    type("100");
     await pass(1_000);
     expect(screen.getByText(SELL_ONLY)).toBeDefined();
     expect(amount().value).toBe("");
-    expect(page.api.quoteRequests.map(({ side }) => side)).toEqual(["buy"]);
   });
 
   test("selling all of it ends with the receipt, then nothing is left to do", async () => {

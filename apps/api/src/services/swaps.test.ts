@@ -308,10 +308,12 @@ describe("quote: which tokens", () => {
   });
 });
 
-// Nobody refreshes the price of a token that left the list, so its last one says nothing.
-describe("quote: selling a token off the list", () => {
-  const sell = (amountRaw: bigint) =>
-    service().quote(request({ side: "sell", mint: UNLISTED, amountRaw }));
+// The price of such a token can be old or missing, so its last one must not lock a holder in.
+describe.each([
+  ["off the list", UNLISTED],
+  ["marked high risk", RISKY],
+])("quote: selling a token %s", (_, mint) => {
+  const sell = (amountRaw: bigint) => service().quote(request({ side: "sell", mint, amountRaw }));
   const routeGives = (expectedOutRaw: bigint) =>
     swaps.respond((r) => fakeRoute(r, { expectedOutRaw, minOutRaw: expectedOutRaw - 5_000n }));
 
@@ -320,8 +322,8 @@ describe("quote: selling a token off the list", () => {
     ["makes it look like $50 million", "1000000"],
     ["is missing", null],
   ])("goes through when the old price %s", async (_, price) => {
-    prices.delete(UNLISTED);
-    if (price !== null) prices.set(UNLISTED, price);
+    prices.delete(mint);
+    if (price !== null) prices.set(mint, price);
     routeGives(25_000_000n);
     expect(await sell(50_000_000n)).toMatchObject({ expectedOutRaw: 25_000_000n });
   });
