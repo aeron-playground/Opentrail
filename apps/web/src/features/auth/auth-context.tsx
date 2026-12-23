@@ -22,6 +22,7 @@ export function placeholderAuth(status: "loading" | "unavailable"): Auth {
     signInWithOAuth: refuse,
     signOut: async () => {},
     exportWallet: refuse,
+    signTransaction: refuse,
     getAccessToken: async () => null,
   };
 }
