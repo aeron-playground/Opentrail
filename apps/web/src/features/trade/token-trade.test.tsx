@@ -191,18 +191,13 @@ describe("what the person sees", () => {
     await user.click(button("Sell"));
     expect(amount().value).toBe("3");
   });
+});
 
-  test.each<[string, string]>([
-    ["high risk", "safety"],
-    ["no longer listed", "listing"],
-  ])("a token that is %s can't be traded", async (_, kind) => {
-    const changes =
-      kind === "safety" ? { safety: { level: "high_risk", note: null } } : { isListed: false };
-    const { api } = await tokenPage({ details: { [JUP]: changes } });
-    expect(screen.getByText(ERRORS.TOKEN_NOT_SUPPORTED.message)).toBeDefined();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(paths(api)).not.toContain("/v1/me/balances");
-  });
+test("while sign-in loads, a token that can't be bought doesn't claim to be closed", async () => {
+  const auth = createFakeAuth({ status: "loading" });
+  await tokenPage({ auth, details: { [JUP]: { isListed: false } } });
+  expect(screen.queryByText(ERRORS.TOKEN_NOT_SUPPORTED.message)).toBeNull();
+  expect(screen.getByText("Loading your balance")).toBeDefined();
 });
 
 describe("what stops a trade", () => {

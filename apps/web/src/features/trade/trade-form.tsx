@@ -33,12 +33,15 @@ const SHARE_CHIPS = [25, 50, 100] as const;
 export function TradeForm({
   token,
   trade,
+  sellOnly,
   formRef,
   waitsFor,
   onReview,
 }: {
   token: TradeToken;
   trade: Trade;
+  /** The token can't be bought any more. */
+  sellOnly: boolean;
   formRef: RefCallback<HTMLElement>;
   /** The token of another trade that isn't done yet. Only one can run at a time. */
   waitsFor: string | null;
@@ -66,23 +69,27 @@ export function TradeForm({
       tabIndex={-1}
       className="flex flex-col gap-4 outline-none"
     >
-      <fieldset className="grid grid-cols-2 gap-1">
-        <legend className="sr-only">Buy or sell</legend>
-        {SIDES.map((option) => (
-          <button
-            key={option.side}
-            type="button"
-            aria-pressed={option.side === side}
-            onClick={() => trade.setSide(option.side)}
-            className={cn(
-              "min-h-11 rounded-control font-medium text-body",
-              option.side === side ? "bg-paper-2 text-ink" : "text-ink-2 hover:text-ink",
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-      </fieldset>
+      {sellOnly ? (
+        <p>You can't buy this token here any more. You can still sell what you have.</p>
+      ) : (
+        <fieldset className="grid grid-cols-2 gap-1">
+          <legend className="sr-only">Buy or sell</legend>
+          {SIDES.map((option) => (
+            <button
+              key={option.side}
+              type="button"
+              aria-pressed={option.side === side}
+              onClick={() => trade.setSide(option.side)}
+              className={cn(
+                "min-h-11 rounded-control font-medium text-body",
+                option.side === side ? "bg-paper-2 text-ink" : "text-ink-2 hover:text-ink",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </fieldset>
+      )}
 
       <div>
         <label htmlFor={amountId} className="text-ink-2 text-meta">

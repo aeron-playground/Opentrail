@@ -510,6 +510,20 @@ describe("when it doesn't work", () => {
     expect(auth.calls.signed.map((signed) => signed.transaction)).toEqual(["price-1", "price-2"]);
   });
 
+  test("Review again needs an amount: after another page there is none, so the form opens", async () => {
+    const page = await review();
+    page.api.setSubmits(() => errorResponse(409, "QUOTE_EXPIRED"));
+    click("Confirm buy");
+    await act(() => page.router.navigate({ to: "/explore" }));
+    await pass(200);
+    await act(() => page.router.navigate({ to: "/token/$mint", params: { mint: JUP } }));
+    await pass(200);
+    click("Review again");
+    await pass(200);
+    expect(screen.queryByRole("heading", { name: "Review your buy" })).toBeNull();
+    expect(amount().value).toBe("");
+  });
+
   // The API answers a used price with the old trade: confirming it again would show "Bought"
   // without a second buy.
   test("Try again keeps the amount, asks for a new price, and sends nothing by itself", async () => {

@@ -160,6 +160,10 @@ export type FakeApi = {
   /** Where the trade stands from now on, for GET /v1/swaps/{id}. */
   setTrade: (changes: Partial<SwapStatus>) => void;
   setTradeFail: (fail: boolean) => void;
+  /** Whether trading is paused from now on: GET /v1/status says so, and quotes are refused. */
+  setTradingPaused: (paused: boolean) => void;
+  /** Whether GET /v1/status fails from now on. */
+  setStatusFail: (fail: boolean) => void;
   /** Whether GET /v1/me fails from now on. */
   setMeFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens fails from now on. */
@@ -184,6 +188,8 @@ type FakeApiOptions = {
   tokensFail?: boolean;
   // Changes to a token's page data, by mint.
   details?: Record<string, Partial<TokenDetail>>;
+  tradingPaused?: boolean;
+  statusFails?: boolean;
   // Candles by timeframe, instead of three across the range.
   candles?: Partial<Record<Timeframe, Candle[]>>;
   tokenFail?: boolean;
@@ -202,12 +208,16 @@ export function createFakeApi({
   tokens = FAKE_TOKENS,
   tokensFail: initialTokensFail = false,
   details = {},
+  tradingPaused: initialTradingPaused = false,
+  statusFails: initialStatusFails = false,
   candles = {},
   tokenFail: initialTokenFail = false,
 }: FakeApiOptions = {}): FakeApi {
   let tokensFail = initialTokensFail;
   let tokenFail = initialTokenFail;
   let meFails = initialMeFails;
+  let tradingPaused = initialTradingPaused;
+  let statusFails = initialStatusFails;
   let balancesFail = initialBalancesFail;
   let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
   let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
@@ -303,12 +313,24 @@ export function createFakeApi({
     setTokenFail: (fail) => {
       tokenFail = fail;
     },
+    setTradingPaused: (paused) => {
+      tradingPaused = paused;
+    },
+    setStatusFail: (fail) => {
+      statusFails = fail;
+    },
     setMeFail: (fail) => {
       meFails = fail;
     },
     fetch: async (request) => {
       requests.push(request);
       const { pathname, searchParams } = new URL(request.url);
+
+      if (request.method === "GET" && pathname === "/v1/status") {
+        return statusFails
+          ? errorResponse(500, "INTERNAL")
+          : Response.json({ trading: { enabled: !tradingPaused } });
+      }
 
       const available = /^\/v1\/usernames\/([^/]+)\/available$/.exec(pathname);
       if (request.method === "GET" && available?.[1] !== undefined) {
@@ -384,7 +406,7 @@ export function createFakeApi({
         }
         const body = (await request.json()) as QuoteRequest;
         quoteRequests.push(body);
-        return answerQuote(body);
+        return tradingPaused ? errorResponse(503, "FEATURE_DISABLED") : answerQuote(body);
       }
       const swap = /^\/v1\/swaps\/([^/]+)(\/submit)?$/.exec(pathname);
       if (swap?.[1] !== undefined) {
