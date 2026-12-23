@@ -572,7 +572,7 @@ export interface paths {
                         "application/json": components["schemas"]["SwapQuote"];
                     };
                 };
-                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED`, `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
+                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED` (a token that isn't listed or is high risk can't be bought, only sold), `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1021,7 +1021,7 @@ export interface components {
              */
             priceUpdatedAt: string | null;
             /**
-             * @description Whether the token can be traded. USDC, which you pay with, isn't.
+             * @description Whether the token is on our list. Only a listed token that isn't high risk can be bought. Whoever holds one that can't be bought can still sell it. USDC, which you pay with, isn't listed.
              * @example true
              */
             isListed: boolean;

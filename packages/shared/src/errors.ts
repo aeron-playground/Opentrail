@@ -30,7 +30,7 @@ export const ERRORS = {
   // Turned off by us for now, such as trading while a bug is fixed. GET /v1/status says what is on.
   FEATURE_DISABLED: { status: 503, message: "This is paused right now." },
   // Trading. The app shows the token's name around these messages.
-  // Not listed, or marked high risk.
+  // To buy: not listed, or marked high risk. To sell: not a token we know.
   TOKEN_NOT_SUPPORTED: { status: 400, message: "This token isn't available to trade." },
   AMOUNT_TOO_SMALL: { status: 400, message: "The minimum trade is $1." },
   AMOUNT_TOO_LARGE: {
