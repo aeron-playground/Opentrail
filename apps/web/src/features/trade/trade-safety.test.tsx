@@ -111,6 +111,10 @@ describe("while trading is paused", () => {
     await pass(61_000, 1_000);
     expect(screen.getByText(PAUSED)).toBeDefined();
     expect(document.activeElement).toBe(elsewhere);
+    api.setTradingPaused(false);
+    await pass(61_000, 1_000);
+    expect(amount()).toBeDefined();
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   test("a trade that runs goes on, and its result shows", async () => {
