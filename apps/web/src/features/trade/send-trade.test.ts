@@ -208,6 +208,26 @@ describe("sendTrade", () => {
     expect(trade.state.result).toBeUndefined();
   });
 
+  test("a status asked early and answered late doesn't make it certain", async () => {
+    const trade = press((api) => {
+      api.setSubmits(noConnection);
+      const { fetch } = api;
+      api.fetch = async (request) => {
+        const answer = await fetch(request);
+        if (request.method === "GET") {
+          await new Promise((resolve) => setTimeout(resolve, 19_000));
+        }
+        return answer;
+      };
+    });
+    await trade.start();
+    // The first two are asked at 0 and 21 s, and the second is answered at 40 s.
+    await pass(41_000);
+    expect(trade.state.result).toBeUndefined();
+    await pass(20_000);
+    expect(trade.state.result).toEqual({ notSent: { why: "never_arrived" } });
+  });
+
   test("stopped while the wallet signs: nothing is sent", async () => {
     const trade = press();
     let sign = (_: string) => {};
