@@ -1,4 +1,4 @@
-import { SLIPPAGE_BPS } from "@repo/shared";
+import { SLIPPAGE_BPS, SOL_FEE_RESERVE_LAMPORTS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/auth-context";
@@ -28,10 +28,12 @@ export type Trade = {
   setSlippageBps: (bps: number) => void;
   /** What this side can use; null until the balance is known. */
   spendableRaw: bigint | null;
+  /** The SOL in the wallet, which pays network fees; null until it's known. */
+  solLamports: bigint | null;
   /** "old": the last check failed, so the balance on the screen is an earlier one. */
   balance: "signed-out" | "loading" | "failed" | "old" | "ready";
   retryBalance: () => void;
-  problem: AmountProblem | "not_a_number" | "too_many_decimals" | null;
+  problem: AmountProblem | "needs_sol" | "not_a_number" | "too_many_decimals" | null;
   quote: QuoteState;
   refreshQuote: () => void;
   /** The person did something here: the price stays fresh for another minute. */
@@ -87,6 +89,10 @@ export function useTrade(token: TradeToken, visible: boolean): Trade {
   });
 
   function findProblem(): Trade["problem"] {
+    // First, also without an amount: no trade works until this is solved.
+    if (held !== null && held.sol < SOL_FEE_RESERVE_LAMPORTS) {
+      return "needs_sol";
+    }
     if (text.trim() === "" || amountRaw === 0n) {
       return null;
     }
@@ -95,9 +101,7 @@ export function useTrade(token: TradeToken, visible: boolean): Trade {
         ? "too_many_decimals"
         : "not_a_number";
     }
-    return held === null || spendableRaw === null
-      ? null
-      : problemWith({ side, amountRaw, spendableRaw, solLamports: held.sol });
+    return spendableRaw === null ? null : problemWith({ side, amountRaw, spendableRaw });
   }
 
   return {
@@ -121,6 +125,7 @@ export function useTrade(token: TradeToken, visible: boolean): Trade {
       setSlippageBps(bps);
     },
     spendableRaw,
+    solLamports: held?.sol ?? null,
     balance:
       status === "signed-out" || status === "unavailable"
         ? "signed-out"

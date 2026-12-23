@@ -195,6 +195,22 @@ describe("the review", () => {
     expect(rows()["Swap provider's fee"]).toBe("0.2%");
   });
 
+  test("says before the trade that the next one needs SOL", async () => {
+    const { api } = await tokenPage({ sol: 5_500_000n });
+    api.setQuotes((request) =>
+      Response.json(fakeQuote(request, { accountRentLamports: "754475" })),
+    );
+    type("100");
+    await pass(1_000);
+    const words = "After this trade, you need to add SOL before you can trade again.";
+    expect(screen.getByText(words)).toBeDefined();
+    expect(screen.queryByText(/left for network fees/)).toBeNull();
+    click("Review buy");
+    expect(screen.getByText(words)).toBeDefined();
+    await pass(600);
+    expect(button("Confirm buy")).toBeDefined();
+  });
+
   test("the warnings come along", async () => {
     const { api } = await tokenPage();
     api.setQuotes((request) => Response.json(fakeQuote(request, { priceImpactBps: 240 })));

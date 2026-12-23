@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { pass } from "../../test/fake-clock";
 import { setScreenWidth } from "../../test/screen";
+import { BALANCES_QUERY_KEY } from "../wallet/query-keys";
 
 // The chart draws on a canvas, which the test page doesn't have.
 await import("../../test/fake-chart");
@@ -101,14 +102,14 @@ describe("what the person sees", () => {
   test("selling SOL keeps some back, and says so", async () => {
     const { user } = await tokenPage({ mint: SOL });
     await user.click(button("Sell"));
-    expect(await screen.findByText("Available 0.015 SOL")).toBeDefined();
-    expect(screen.getByText("0.005 SOL stays in your wallet for network fees.")).toBeDefined();
+    expect(await screen.findByText("Available 0.01 SOL")).toBeDefined();
+    expect(screen.getByText("0.01 SOL stays in your wallet for network fees.")).toBeDefined();
     await user.click(button("100%"));
-    expect(amount().value).toBe("0.015");
+    expect(amount().value).toBe("0.01");
   });
 
   test("with less SOL than that, it doesn't claim to keep it", async () => {
-    const { user } = await tokenPage({ mint: SOL, balances: { ...FUNDED, sol: 3_000_000n } });
+    const { user } = await tokenPage({ mint: SOL, balances: { ...FUNDED, sol: 7_000_000n } });
     await user.click(button("Sell"));
     expect(await screen.findByText("Available 0 SOL")).toBeDefined();
     expect(screen.queryByText(/stays in your wallet/)).toBeNull();
@@ -232,12 +233,49 @@ describe("what stops a trade", () => {
     expect(panel().queryByRole("link", { name: "Add funds" })).toBeNull();
   });
 
-  test("no SOL for the network fee", async () => {
+  test("no SOL for the network fee: said before an amount is typed, and before anything else", async () => {
     const { user } = await tokenPage({ balances: { ...FUNDED, sol: 4_999_999n } });
+    const missing = "Add a little SOL to pay network fees.";
     await screen.findByText("Available $412.08");
-    await user.type(amount(), "10");
-    expect(screen.getByText("Add a little SOL to pay network fees.")).toBeDefined();
+    expect(screen.getByText(missing)).toBeDefined();
     expect(screen.getByRole("link", { name: "Add SOL" }).getAttribute("href")).toBe("/deposit");
+    await user.type(amount(), "9999");
+    expect(screen.getByText(missing)).toBeDefined();
+    expect(amount().getAttribute("aria-invalid")).toBe("false");
+  });
+
+  test("nothing is said about SOL while the balance isn't known", async () => {
+    await tokenPage({ balances: {}, balancesFail: true });
+    expect(await screen.findByText("We couldn't check your balance. Try again.")).toBeDefined();
+    expect(screen.queryByText("Add a little SOL to pay network fees.")).toBeNull();
+  });
+
+  test("just enough SOL is enough", async () => {
+    await tokenPage({ balances: { ...FUNDED, sol: 5_000_000n } });
+    await screen.findByText("Available $412.08");
+    expect(screen.queryByText("Add a little SOL to pay network fees.")).toBeNull();
+  });
+
+  test("a low SOL balance is told with the price, and doesn't stop the trade", async () => {
+    const { user } = await tokenPage({ balances: { ...FUNDED, sol: 7_000_000n } });
+    await screen.findByText("Available $412.08");
+    const low = "You have 0.007 SOL left for network fees. Add some soon.";
+    expect(screen.queryByText(low)).toBeNull();
+    await user.type(amount(), "10");
+    expect(await screen.findByText(low)).toBeDefined();
+    expect((button("Review buy") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("a warning needs a balance that was just checked", async () => {
+    const { api, user, queryClient } = await tokenPage({
+      balances: { ...FUNDED, sol: 7_000_000n },
+    });
+    await user.type(amount(), "10");
+    expect(await screen.findByText(/^You have 0.007 SOL left/)).toBeDefined();
+    api.setBalancesFail(true);
+    await act(() => queryClient.refetchQueries({ queryKey: BALANCES_QUERY_KEY }));
+    expect(await screen.findByText(/this may be out of date/)).toBeDefined();
+    expect(screen.queryByText(/^You have 0.007 SOL left/)).toBeNull();
   });
 
   test("a balance that can't load says so, and tries again", async () => {
