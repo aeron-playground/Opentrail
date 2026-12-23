@@ -9,6 +9,7 @@ import { renderOpenApi, SNAPSHOT_PATH } from "./openapi";
 const app = createApp({
   logger: createLogger("silent"),
   corsOrigins: [],
+  tradingEnabled: true,
   checkDatabase: async () => {},
   privy: { verifyAccessToken: async () => null },
   users: { getOrCreate: () => Promise.reject(new Error("Not available here")) },

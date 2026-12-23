@@ -20,6 +20,7 @@ export function testAppDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   return {
     logger: createLogger("silent"),
     corsOrigins: [],
+    tradingEnabled: true,
     checkDatabase: async () => {},
     privy: createFakePrivy(),
     users: { getOrCreate: () => Promise.reject(new Error("This test has no user service")) },

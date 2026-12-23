@@ -40,6 +40,8 @@ const TOKEN_ACCOUNT_BYTES: Record<TokenProgram, number> = { "spl-token": 165, "t
 const RENT_KEPT_MS = 60 * 60_000;
 
 export type TradeLimits = {
+  // False pauses trading: no new quotes. One already given can still be submitted while it's fresh.
+  tradingEnabled: boolean;
   // Whole dollars.
   maxTradeUsd: number;
   minSolForFeesLamports: bigint;
@@ -198,6 +200,9 @@ export function createSwapService({
 
   return {
     async quote(request) {
+      if (!limits.tradingEnabled) {
+        throw new AppError("FEATURE_DISABLED");
+      }
       const token = await tradableToken(request.mint);
       const value = await valueMicro(request, token.decimals);
       if (value < MIN_TRADE_MICRO_USDC) {

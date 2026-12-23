@@ -18,6 +18,7 @@ describe("readApiEnv", () => {
       FEES_ENABLED: false,
       PLATFORM_FEE_BPS: 10,
       FEE_WALLET_ADDRESS: undefined,
+      TRADING_ENABLED: true,
       MAX_TRADE_USD: 5000,
       // The web app keeps the same amount back when someone sells all their SOL.
       MIN_SOL_FOR_FEES_LAMPORTS: SOL_FEE_RESERVE_LAMPORTS,
@@ -80,6 +81,21 @@ describe("readApiEnv", () => {
         expected: { FEES_ENABLED: false, FEE_WALLET_ADDRESS: undefined },
       },
       {
+        name: "trading paused",
+        env: { TRADING_ENABLED: "false" },
+        expected: { TRADING_ENABLED: false },
+      },
+      {
+        name: "trading on, said out loud",
+        env: { TRADING_ENABLED: "true" },
+        expected: { TRADING_ENABLED: true },
+      },
+      {
+        name: "a blank trading switch, as unset",
+        env: { TRADING_ENABLED: "" },
+        expected: { TRADING_ENABLED: true },
+      },
+      {
         name: "an empty Jupiter API key, as unset",
         env: { JUPITER_API_KEY: "" },
         expected: { JUPITER_API_KEY: undefined },
@@ -134,6 +150,8 @@ describe("readApiEnv", () => {
       name: "fees on with a blank fee wallet",
       env: { FEES_ENABLED: "true", FEE_WALLET_ADDRESS: "" },
     },
+    { name: "a trading switch of no", env: { TRADING_ENABLED: "no" } },
+    { name: "a trading switch in capitals", env: { TRADING_ENABLED: "FALSE" } },
     { name: "a fee switch of yes", env: { FEES_ENABLED: "yes" } },
     { name: "a fee switch of 1", env: { FEES_ENABLED: "1" } },
     { name: "a fee switch in capitals", env: { FEES_ENABLED: "TRUE" } },
