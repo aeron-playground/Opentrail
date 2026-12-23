@@ -973,7 +973,7 @@ export interface components {
              */
             priceUpdatedAt: string | null;
             /**
-             * @description Whether the token can be traded. USDC, which you pay with, isn't.
+             * @description Whether the token is on our list. Only a listed token that isn't high risk can be bought. Whoever holds one that can't be bought can still sell it. USDC, which you pay with, isn't listed.
              * @example true
              */
             isListed: boolean;
