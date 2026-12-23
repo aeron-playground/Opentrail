@@ -189,6 +189,7 @@ type FakeApiOptions = {
   // Changes to a token's page data, by mint.
   details?: Record<string, Partial<TokenDetail>>;
   tradingPaused?: boolean;
+  statusFails?: boolean;
   // Candles by timeframe, instead of three across the range.
   candles?: Partial<Record<Timeframe, Candle[]>>;
   tokenFail?: boolean;
@@ -208,6 +209,7 @@ export function createFakeApi({
   tokensFail: initialTokensFail = false,
   details = {},
   tradingPaused: initialTradingPaused = false,
+  statusFails: initialStatusFails = false,
   candles = {},
   tokenFail: initialTokenFail = false,
 }: FakeApiOptions = {}): FakeApi {
@@ -215,7 +217,7 @@ export function createFakeApi({
   let tokenFail = initialTokenFail;
   let meFails = initialMeFails;
   let tradingPaused = initialTradingPaused;
-  let statusFails = false;
+  let statusFails = initialStatusFails;
   let balancesFail = initialBalancesFail;
   let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
   let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
