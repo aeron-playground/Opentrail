@@ -39,6 +39,13 @@ export type RunningTradeControls = {
   confirm: (quote: Quote, token: TradeToken) => void;
   /** Puts away a trade that ended. */
   clear: () => void;
+  /** Whether a screen shows the trade now, so it isn't said in two places. */
+  onScreen: boolean;
+  setOnScreen: (onScreen: boolean) => void;
+  /** Someone wants to see the trade: its token's page opens it, then says it did. */
+  asked: boolean;
+  askToShow: () => void;
+  answerAsked: () => void;
 };
 
 const RunningTradeContext = createContext<RunningTradeControls | null>(null);
@@ -59,6 +66,8 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const address = useMe().data?.walletAddress;
   const [press, setPress] = useState<Press | null>(null);
+  const [onScreen, setOnScreen] = useState(false);
+  const [asked, setAsked] = useState(false);
   const sentId = press?.phase === "sent" ? press.quote.id : null;
   const status = useTradeStatus(sentId);
   const endedStatus = sentId !== null && hasEnded(status.data) ? status.data : null;
@@ -156,6 +165,11 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
         setPress(null);
       }
     },
+    onScreen,
+    setOnScreen,
+    asked: asked && press !== null,
+    askToShow: () => setAsked(true),
+    answerAsked: () => setAsked(false),
   };
   return <RunningTradeContext.Provider value={controls}>{children}</RunningTradeContext.Provider>;
 }

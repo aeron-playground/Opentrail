@@ -1,11 +1,12 @@
 import { SignInIcon } from "@phosphor-icons/react/SignIn";
 import { APP_NAME } from "@repo/shared";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { OfflineBanner } from "../components/common/offline-banner";
 import { useAuth } from "../features/auth/auth-context";
 import { SignInProvider, useSignIn } from "../features/auth/sign-in";
 import { OnboardingRedirect } from "../features/onboarding/onboarding-redirect";
+import { TradeNotice } from "../features/trade/trade-notice";
 import { type NavItem, RAIL_FOOT_ITEMS, RAIL_ITEMS, TAB_ITEMS } from "./navigation";
 
 // Hidden until focused, so the first Tab on any page reaches it.
@@ -30,8 +31,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function ShellFrame({ children }: { children: ReactNode }) {
+  const main = useRef<HTMLElement>(null);
   return (
-    <div className="flex min-h-dvh">
+    <div className="group/shell flex min-h-dvh">
       <a href="#content" className={skipLinkClass}>
         Skip to content
       </a>
@@ -39,9 +41,10 @@ function ShellFrame({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <OfflineBanner />
         {/* tabIndex -1 lets the skip link move focus here. It is not a control, so no ring. */}
-        <main id="content" tabIndex={-1} className="flex-1 outline-none">
+        <main ref={main} id="content" tabIndex={-1} className="flex-1 outline-none">
           {children}
         </main>
+        <TradeNotice onClosed={() => main.current?.focus({ preventScroll: true })} />
         <TabBar />
       </div>
     </div>

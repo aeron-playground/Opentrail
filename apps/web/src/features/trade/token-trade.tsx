@@ -1,6 +1,6 @@
 import { ERRORS } from "@repo/shared";
 import { USDC } from "@repo/solana";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Sheet } from "../../components/ui/sheet";
 import { useMediaQuery } from "../../lib/use-media-query";
@@ -24,7 +24,9 @@ const isTradable = (token: TokenDetail) =>
 /** Buying and selling this token: a column on wide screens, a bar and a sheet on the others. */
 export function TokenTrade({ token }: { token: TokenDetail }) {
   const wide = useMediaQuery(WIDE);
-  if (isTradable(token)) {
+  const { trade } = useRunningTrade();
+  // A token can be taken off the list while a trade in it runs. That trade is still shown.
+  if (isTradable(token) || trade?.token.mint === token.mint) {
     return <OpenTrade token={token} wide={wide} />;
   }
   const words = <p className="text-ink-2">{ERRORS.TOKEN_NOT_SUPPORTED.message}</p>;
@@ -39,7 +41,7 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const titleId = useId();
-  const { trade: last, open, confirm, clear } = useRunningTrade();
+  const { trade: last, open, confirm, clear, setOnScreen, asked, answerAsked } = useRunningTrade();
   const running = last?.token.mint === token.mint ? last : null;
   // Held here, above both places for the form, so turning a tablet keeps the amount and the price.
   // A trade that was made has used its price: this drops it, and the form asks for a new one.
@@ -64,22 +66,51 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
     }
   }, [view]);
 
-  const resultShown = running !== null && !open && (wide || sheetOpen);
+  const onScreen = running !== null && (wide || sheetOpen);
+  // Before the browser draws, so the notice never blinks.
+  useLayoutEffect(() => {
+    setOnScreen(onScreen);
+    return () => setOnScreen(false);
+  }, [onScreen, setOnScreen]);
+  useEffect(() => {
+    if (asked && running !== null) {
+      setSheetOpen(!wide);
+      place.current?.focus();
+      answerAsked();
+    }
+  });
+
+  const resultShown = onScreen && !open;
   const resultShownAt = useRef(0);
   useEffect(() => {
     if (resultShown) {
       resultShownAt.current = performance.now();
     }
   }, [resultShown]);
+  const wasRead = () => resultShown && performance.now() - resultShownAt.current >= READ_MS;
+  // Leaving the page is like Done, when the result was read.
+  const leave = useRef(() => {});
+  useEffect(() => {
+    leave.current = () => {
+      if (wasRead()) {
+        clear();
+      }
+    };
+  });
+  useEffect(() => () => leave.current(), []);
 
-  function backToForm({ keepAmount }: { keepAmount: boolean }) {
-    clear();
-    setReviewing(false);
-    if (keepAmount) {
-      trade.touch();
-    } else {
+  // An amount that was traded is used up. After anything else, it stays for another try.
+  const isDone = running?.progress.step === "confirmed";
+  useEffect(() => {
+    if (isDone && trade.text !== "") {
       trade.setText("");
     }
+  });
+
+  function backToForm() {
+    clear();
+    setReviewing(false);
+    trade.touch();
   }
 
   const body =
@@ -87,10 +118,10 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
       <TradeResult
         running={running}
         headingRef={setPlace}
-        onDone={() => backToForm({ keepAmount: false })}
-        onAgain={() => backToForm({ keepAmount: true })}
+        onDone={backToForm}
+        onAgain={backToForm}
         onReviewAgain={() => {
-          backToForm({ keepAmount: true });
+          backToForm();
           setReviewing(true);
         }}
       />
@@ -133,8 +164,8 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
   function closeSheet() {
     setSheetOpen(false);
     // A result that was read is put away. One that just came stays, like a trade that still runs.
-    if (running !== null && resultShown && performance.now() - resultShownAt.current >= READ_MS) {
-      backToForm({ keepAmount: running.progress.step !== "confirmed" });
+    if (wasRead()) {
+      backToForm();
     }
   }
 
@@ -143,7 +174,10 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
       {/* Room for the bar, so it never covers the end of the page. */}
       <div aria-hidden="true" className="h-17.5" />
       {/* Above the tab bar, which is 57 px high. */}
-      <fieldset className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] z-10 border-line border-t bg-paper px-4 py-3">
+      <fieldset
+        data-trade-bar=""
+        className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] z-10 border-line border-t bg-paper px-4 py-3"
+      >
         <legend className="sr-only">Trade</legend>
         <div className="mx-auto grid max-w-feed grid-cols-2 gap-3">
           <Button variant="buy" onClick={() => openSheet("buy")}>

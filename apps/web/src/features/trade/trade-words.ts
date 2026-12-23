@@ -43,4 +43,10 @@ export function tradeWords(quote: Quote, token: TradeToken): TradeWords {
   };
 }
 
+/** What a confirmed trade did. "About", because the exact amount isn't known here. */
+export function doneWords(quote: Quote, token: TradeToken): string {
+  const { gives, getsAbout } = tradeWords(quote, token);
+  return quote.side === "buy" ? `Bought about ${getsAbout}` : `Sold ${gives}`;
+}
+
 const centsUp = (micro: bigint) => wholeCents(micro + CENT_MICRO - 1n);

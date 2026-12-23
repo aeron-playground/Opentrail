@@ -1,22 +1,27 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { ERRORS, SWAP_EXPIRED_MESSAGE, SWAP_FAILURE_MESSAGES } from "@repo/shared";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { pass } from "../../test/fake-clock";
 import { setScreenWidth } from "../../test/screen";
 import type { SwapStatus } from "./send-trade";
 
-// The chart draws on a canvas, which the test page doesn't have.
-await import("../../test/fake-chart");
+// First: it stands in for the chart, which draws on a canvas that the test page doesn't have.
+const {
+  JUP,
+  BONK,
+  button,
+  noButton,
+  click,
+  heading,
+  amount,
+  type,
+  rows,
+  tokenPage,
+  review,
+  confirmed,
+} = await import("../../test/trade-screen");
+const { errorResponse, fakeQuote, FAKE_SIGNATURE } = await import("../../test/fake-api");
 
-const { createFakeApi, errorResponse, fakeQuote, FAKE_SIGNATURE } = await import(
-  "../../test/fake-api"
-);
-const { createFakeAuth } = await import("../../test/fake-auth");
-const { renderRoute } = await import("../../test/render-route");
-
-const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
-const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-const FUNDED = { usdc: 412_083_412n, sol: 20_000_000n, tokens: { [JUP]: 1_204_500_000n } };
 const EXPLORER = `https://solscan.io/tx/${FAKE_SIGNATURE}`;
 
 beforeEach(() => {
@@ -30,59 +35,6 @@ afterEach(() => {
   jest.useRealTimers();
   setScreenWidth(1024);
 });
-
-const button = (name: string) => screen.getByRole("button", { name });
-const noButton = (name: string) => expect(screen.queryByRole("button", { name })).toBeNull();
-const click = (name: string) => fireEvent.click(button(name));
-const heading = (name: string) => screen.getByRole("heading", { name });
-const amount = () => screen.getByRole("textbox", { name: /^Amount/ }) as HTMLInputElement;
-const type = (text: string) => fireEvent.change(amount(), { target: { value: text } });
-const rows = () =>
-  Object.fromEntries(
-    [...document.querySelectorAll("dl > div")].map((row) => [
-      row.querySelector("dt")?.textContent,
-      row.querySelector("dd")?.textContent,
-    ]),
-  );
-
-/** Every price has its own transaction, so a test can tell which one was signed. */
-async function tokenPage({ width = 1280, signedIn = true, meFails = false } = {}) {
-  setScreenWidth(width);
-  const auth = createFakeAuth({ status: signedIn ? "signed-in" : "signed-out" });
-  const api = createFakeApi({ balances: FUNDED, meFails });
-  api.setQuotes((request) =>
-    Response.json(fakeQuote(request, { transaction: `price-${api.quoteRequests.length}` })),
-  );
-  const app = await renderRoute(`/token/${JUP}`, { auth, api });
-  await pass(500);
-  return { ...app, auth, api };
-}
-
-/** On the review, past the moment in which Confirm ignores presses. */
-async function review(
-  side: "buy" | "sell" = "buy",
-  options: { width?: number; meFails?: boolean } = {},
-) {
-  const page = await tokenPage(options);
-  if (options.width !== undefined && options.width < 1024) {
-    click(side === "buy" ? "Buy" : "Sell");
-    await pass(200);
-  } else if (side === "sell") {
-    click("Sell");
-  }
-  type(side === "buy" ? "100" : "50");
-  await pass(1_000);
-  click(`Review ${side}`);
-  await pass(600);
-  return page;
-}
-
-async function confirmed(side: "buy" | "sell" = "buy", options: { width?: number } = {}) {
-  const page = await review(side, options);
-  click(`Confirm ${side}`);
-  await pass(0);
-  return page;
-}
 
 describe("the review", () => {
   test("needs a price that can be used", async () => {
