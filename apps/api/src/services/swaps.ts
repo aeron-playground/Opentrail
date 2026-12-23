@@ -8,7 +8,10 @@ import { MICRO_USDC_PER_USD, MIN_TRADE_MICRO_USDC } from "@repo/shared";
 import {
   associatedTokenAddress,
   buildSwapTransaction,
+  openedTokenAccounts,
   SOL,
+  type SwapParts,
+  type TokenProgram,
   USDC,
   usdcFeeInstruction,
 } from "@repo/solana";
@@ -31,6 +34,10 @@ const MAX_COMPUTE_UNITS = 1_400_000;
 const BASE_FEE_LAMPORTS = 5_000n;
 // Solana takes at most this many accounts in one priority fee request.
 const MAX_PRIORITY_FEE_ACCOUNTS = 128;
+// What a wallet's own account for a token takes up. A Token-2022 one can be larger still.
+const TOKEN_ACCOUNT_BYTES: Record<TokenProgram, number> = { "spl-token": 165, "token-2022": 170 };
+// The network rarely changes what an account costs.
+const RENT_KEPT_MS = 60 * 60_000;
 
 export type TradeLimits = {
   // Whole dollars.
@@ -70,6 +77,8 @@ export type Quote = {
   providerFeeBps: number;
   // The signature fee plus the priority fee at the compute limit: the most the network takes.
   networkFeeLamports: bigint;
+  // What the token accounts this trade opens cost, once; 0 when the wallet has them all.
+  accountRentLamports: bigint;
   // The unsigned transaction, base64, for the person's wallet to sign.
   transaction: string;
   expiresAt: Date;
@@ -138,6 +147,33 @@ export function createSwapService({
     if (request.amountRaw > spendable) {
       throw new AppError("INSUFFICIENT_BALANCE");
     }
+  }
+
+  const rents = new Map<TokenProgram, { at: number; lamports: bigint }>();
+  async function rentFor(program: TokenProgram): Promise<bigint> {
+    const at = now().getTime();
+    const kept = rents.get(program);
+    if (kept && at - kept.at < RENT_KEPT_MS) {
+      return kept.lamports;
+    }
+    const lamports = await solana.getAccountRent(TOKEN_ACCOUNT_BYTES[program]);
+    rents.set(program, { at, lamports });
+    return lamports;
+  }
+
+  // The swap's steps name every account it opens; the ones the wallet already has cost nothing.
+  async function accountRent(parts: SwapParts): Promise<bigint> {
+    const accounts = await Promise.all(
+      openedTokenAccounts(parts).map(async ({ account, tokenProgram }) => ({
+        tokenProgram,
+        missing: (await solana.getTokenAccount(account)) === null,
+      })),
+    );
+    let lamports = 0n;
+    for (const { tokenProgram, missing } of accounts) {
+      lamports += missing ? await rentFor(tokenProgram) : 0n;
+    }
+    return lamports;
   }
 
   async function route(request: QuoteRequest, swapInRaw: bigint, maxAccounts: number) {
@@ -221,9 +257,10 @@ export function createSwapService({
         throw new AppError("PRICE_IMPACT_TOO_HIGH");
       }
 
-      const [simulation, recentFees] = await Promise.all([
+      const [simulation, recentFees, accountRentLamports] = await Promise.all([
         solana.simulate(chosen.draft),
         solana.getRecentPriorityFees(writableAccounts(chosen.route.parts.swap)),
+        accountRent(chosen.route.parts),
       ]);
       const computeUnitLimit = unitLimit(simulation);
       const priorityMicroLamports = minBigint(
@@ -287,6 +324,7 @@ export function createSwapService({
         providerFeeBps: chosen.route.providerFeeBps,
         networkFeeLamports:
           BASE_FEE_LAMPORTS + ceilDiv(BigInt(computeUnitLimit) * priorityMicroLamports, 1_000_000n),
+        accountRentLamports,
         transaction: built.base64,
         expiresAt,
       };

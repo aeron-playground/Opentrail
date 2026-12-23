@@ -38,7 +38,12 @@ export function QuoteDetails({
             {quote.providerFeeBps > 0 && (
               <Row label="Swap provider's fee">{formatBps(quote.providerFeeBps)}</Row>
             )}
-            <Row label="Network fee">{networkFee(BigInt(quote.networkFeeLamports), solPrice)}</Row>
+            <Row label="Network fee">{solCost(BigInt(quote.networkFeeLamports), solPrice)}</Row>
+            {BigInt(quote.accountRentLamports) > 0n && (
+              <Row label="New token accounts (one time)">
+                {solCost(BigInt(quote.accountRentLamports), solPrice)}
+              </Row>
+            )}
           </>
         )}
         <Row label="Slippage">
@@ -64,7 +69,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 const smallUsd = (micro: bigint) =>
   micro < CENT_MICRO ? `Less than ${formatUsd(CENT_MICRO)}` : formatUsd(micro);
 
-const networkFee = (lamports: bigint, solPrice: string | null) =>
+const solCost = (lamports: bigint, solPrice: string | null) =>
   solPrice === null
     ? formatTokenAmount(lamports, SOL.decimals, { symbol: SOL.symbol })
     : smallUsd(marketValue(lamports, SOL.decimals, solPrice));
