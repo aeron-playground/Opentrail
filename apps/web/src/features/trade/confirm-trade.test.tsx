@@ -204,6 +204,7 @@ describe("the review", () => {
     await pass(1_000);
     const words = "After this trade, you need to add SOL before you can trade again.";
     expect(screen.getByText(words)).toBeDefined();
+    expect(screen.queryByText(/left for network fees/)).toBeNull();
     click("Review buy");
     expect(screen.getByText(words)).toBeDefined();
     await pass(600);

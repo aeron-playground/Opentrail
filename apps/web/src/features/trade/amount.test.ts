@@ -163,6 +163,7 @@ describe("what a trade leaves for network fees", () => {
   test("enough", () => {
     expect(caution(20_000_000n, newAccount)).toBeNull();
     expect(caution(10_000_000n, newAccount)).toBeNull();
+    expect(caution(10_000_000n, { side: "sell" })).toBeNull();
   });
 
   test("low: below 0.01 SOL now, with enough left for the next trade", () => {
