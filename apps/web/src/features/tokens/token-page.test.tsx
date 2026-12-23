@@ -1,21 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { formatRelativeTime } from "@repo/format";
 import type { WsServerMessage } from "@repo/shared/ws";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ChartDirection, ChartPoint } from "./price-chart";
 
-// The chart draws on a canvas, which the test page doesn't have. A stand-in keeps what it was
-// asked to draw.
-type Drawing = { points: readonly ChartPoint[]; direction: ChartDirection; intraday: boolean };
-const drawings: Drawing[] = [];
-mock.module("./price-chart", () => ({
-  PriceChart: (props: Drawing) => {
-    drawings.push(props);
-    return <div data-testid="chart" />;
-  },
-}));
-
+const { drawings } = await import("../../test/fake-chart");
 const { createFakeApi } = await import("../../test/fake-api");
 const { createFakeAuth } = await import("../../test/fake-auth");
 const { fakeSockets } = await import("../../test/fake-socket");
