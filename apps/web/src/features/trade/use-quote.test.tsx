@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AppProviders } from "../../app/app";
@@ -27,6 +27,7 @@ afterEach(() => {
   cleanup();
   jest.runOnlyPendingTimers();
   focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
   jest.useRealTimers();
 });
 
@@ -257,5 +258,47 @@ describe("when there is no price", () => {
     api.setQuotes((request) => Response.json(fakeQuote(request)));
     await pass(10_500);
     expect(now().state).toBe("ready");
+  });
+
+  test("keeps saying what went wrong while it tries again by itself", async () => {
+    const { api, now, refresh } = setup();
+    await pass(400);
+    api.setQuotes(() => errorResponse(503, "QUOTE_BUSY"));
+    await pass(20_500);
+    expect(now().state).toBe("failed");
+    const answer = Promise.withResolvers<Response>();
+    api.setQuotes(() => answer.promise);
+    await pass(10_000);
+    expect(api.quoteRequests).toHaveLength(3);
+    expect(now().state).toBe("failed");
+    // The person asks: now they see that it's on its way.
+    refresh();
+    expect(now().state).toBe("loading");
+    expect(api.quoteRequests).toHaveLength(3);
+    answer.resolve(errorResponse(503, "QUOTE_BUSY"));
+    await pass(200);
+    expect(now().state).toBe("failed");
+  });
+
+  test("without a connection it says so, and doesn't ask by itself when it's back", async () => {
+    onlineManager.setOnline(false);
+    const { api, now } = setup();
+    api.setQuotes(() => Promise.reject(new TypeError("Failed to fetch")));
+    await pass(1_000);
+    expect(now().state).toBe("failed");
+    const asked = api.quoteRequests.length;
+    await pass(300_000, 1_000);
+    act(() => onlineManager.setOnline(true));
+    await pass(1_000);
+    expect(api.quoteRequests).toHaveLength(asked);
+  });
+
+  test("a request that never answers ends as a failure", async () => {
+    const { api, now } = setup();
+    api.setQuotes(() => new Promise(() => {}));
+    await pass(19_000);
+    expect(now().state).toBe("loading");
+    await pass(3_000);
+    expect(now().state).toBe("failed");
   });
 });

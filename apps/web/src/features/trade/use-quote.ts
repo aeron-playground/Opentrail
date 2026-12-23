@@ -5,6 +5,7 @@ import { useApi } from "../../lib/api-context";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { useAuth } from "../auth/auth-context";
 import type { Quote, Side } from "./amount";
+import { useAsked } from "./use-asked";
 
 export const QUOTE_TIMING = {
   /** Typing has stopped. */
@@ -57,13 +58,16 @@ export function useQuote({
     refetchInterval: ({ state }) => state.data !== undefined && QUOTE_TIMING.refreshMs,
     retry: false,
     gcTime: 0,
+    // Without a connection it fails at once, and doesn't ask by itself when that's back.
+    networkMode: "always",
   });
   const fresh = useFresh(query.dataUpdatedAt, QUOTE_TIMING.usableMs);
 
+  const [asked, ask] = useAsked();
   // A touch may have started a request just before the button did: that one is enough.
   const refresh = () => {
     if (wanted && settled) {
-      void query.refetch({ cancelRefetch: false });
+      ask(query.refetch({ cancelRefetch: false }));
     }
   };
   if (!wanted) {
@@ -72,7 +76,8 @@ export function useQuote({
   if (query.data !== undefined && fresh) {
     return { state: "ready", quote: query.data, refresh };
   }
-  if (!settled || query.fetchStatus !== "idle") {
+  // Trying again by itself doesn't hide what went wrong: that would blink every 15 seconds.
+  if (!settled || (query.fetchStatus !== "idle" && (asked || query.error === null))) {
     return { state: "loading", refresh };
   }
   return query.error === null
