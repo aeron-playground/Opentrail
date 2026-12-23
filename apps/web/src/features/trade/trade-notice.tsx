@@ -27,7 +27,7 @@ export function TradeNotice({ onClosed }: { onClosed: () => void }) {
       <div className="mx-auto flex max-w-feed items-center gap-2">
         {Icon !== null && <Icon size={20} aria-hidden="true" className="shrink-0" />}
         {/* Always in the page, so its words are read out when they appear. */}
-        <p role="status" className="min-w-0 flex-1 empty:hidden">
+        <p role="status" className="min-w-0 flex-1">
           {shown !== null && wordsFor(shown, open)}
         </p>
         {shown !== null && (
