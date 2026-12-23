@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.10](https://github.com/aeron-playground/Opentrail/compare/v0.0.9...v0.0.10) (2026-12-23)
+
+
+### Features
+
+* **api:** add the token account cost to quotes ([#157](https://github.com/aeron-playground/Opentrail/issues/157)) ([c2151d4](https://github.com/aeron-playground/Opentrail/commit/c2151d49b2af643c8ad1d7348f41b73213d8a4ac))
+* **api:** say how large a trade can be ([#158](https://github.com/aeron-playground/Opentrail/issues/158)) ([70c92cd](https://github.com/aeron-playground/Opentrail/commit/70c92cd1f0c40b3c3afca5b96dcc1be80c9bbc67))
+* **web:** confirm a trade ([#161](https://github.com/aeron-playground/Opentrail/issues/161)) ([547e3e8](https://github.com/aeron-playground/Opentrail/commit/547e3e8858b56fae88689895bacc38a652a32370))
+* **web:** say on any page how a trade ended ([#162](https://github.com/aeron-playground/Opentrail/issues/162)) ([f760912](https://github.com/aeron-playground/Opentrail/commit/f760912d4eb888861496f3b9a596f9ed37753abd))
+* **web:** sign a trade and follow it ([#159](https://github.com/aeron-playground/Opentrail/issues/159)) ([702136b](https://github.com/aeron-playground/Opentrail/commit/702136bec833f2b54376f633d2c05aeb173eabf0))
+
 ## [0.0.9](https://github.com/aeron-playground/Opentrail/compare/v0.0.8...v0.0.9) (2026-12-23)
 
 
