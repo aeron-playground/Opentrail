@@ -28,5 +28,8 @@ export function useBalances({
     queryFn: async () => unwrap(await api.GET("/v1/me/balances", { params: { query: { mint } } })),
     enabled: status === "signed-in" && enabled,
     refetchInterval: pollMs ?? false,
+    // Without a connection it fails, so the screen can say so. Otherwise it would wait in silence.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
 }

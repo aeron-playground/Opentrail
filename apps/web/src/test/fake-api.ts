@@ -140,6 +140,7 @@ export type FakeApi = {
   me: () => Me;
   /** What the wallet holds from now on, in raw units. */
   setBalances: (balances: FakeBalances) => void;
+  setBalancesFail: (fail: boolean) => void;
   /** How POST /v1/swaps/quote answers from now on. */
   setQuotes: (answer: QuoteAnswer) => void;
   /** What each price request asked for, oldest first. */
@@ -180,7 +181,7 @@ export function createFakeApi({
   suggestions = ["brave_heron_07", "keen_lynx_11"],
   suggestFails = false,
   balances: initialBalances = {},
-  balancesFail = false,
+  balancesFail: initialBalancesFail = false,
   tokens = FAKE_TOKENS,
   tokensFail: initialTokensFail = false,
   details = {},
@@ -189,6 +190,7 @@ export function createFakeApi({
 }: FakeApiOptions = {}): FakeApi {
   let tokensFail = initialTokensFail;
   let tokenFail = initialTokenFail;
+  let balancesFail = initialBalancesFail;
   let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
   let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
   const quoteRequests: QuoteRequest[] = [];
@@ -259,6 +261,9 @@ export function createFakeApi({
     },
     setBalances: (next) => {
       wallet = { ...wallet, ...next };
+    },
+    setBalancesFail: (fail) => {
+      balancesFail = fail;
     },
     setTokensFail: (fail) => {
       tokensFail = fail;

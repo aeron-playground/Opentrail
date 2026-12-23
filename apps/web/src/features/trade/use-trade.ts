@@ -1,6 +1,6 @@
 import { SLIPPAGE_BPS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../auth/auth-context";
 import type { TokenDetail } from "../tokens/use-token";
 import { BALANCE_POLL_MS, type Balances, useBalances } from "../wallet/use-balances";
@@ -12,6 +12,7 @@ import {
   type Side,
   spendable,
 } from "./amount";
+import { useAsked } from "./use-asked";
 import { useInUse } from "./use-in-use";
 import { QUOTE_TIMING, type QuoteState, useQuote } from "./use-quote";
 
@@ -27,7 +28,8 @@ export type Trade = {
   setSlippageBps: (bps: number) => void;
   /** What this side can use; null until the balance is known. */
   spendableRaw: bigint | null;
-  balance: "signed-out" | "loading" | "failed" | "ready";
+  /** "old": the last check failed, so the balance on the screen is an earlier one. */
+  balance: "signed-out" | "loading" | "failed" | "old" | "ready";
   retryBalance: () => void;
   problem: AmountProblem | "not_a_number" | "too_many_decimals" | null;
   quote: QuoteState;
@@ -51,15 +53,25 @@ export function useTrade(token: TradeToken, visible: boolean): Trade {
     enabled: visible,
   });
   // cancelRefetch: a request already on its way is enough.
-  const checkBalance = () => void balances.refetch({ cancelRefetch: false });
+  const checkBalance = () => balances.refetch({ cancelRefetch: false });
+  const [askedBalance, askBalance] = useAsked();
   const touch = () => {
     // Back after a pause: the money may have moved since the last check.
     if (!inUse && visible && status === "signed-in") {
-      checkBalance();
+      void checkBalance();
     }
     markInUse();
   };
-  const held = balances.data === undefined ? null : heldIn(balances.data, token.mint);
+  // Signing in can take longer than a minute, and the person is here now.
+  useEffect(() => {
+    if (status === "signed-in") {
+      markInUse();
+    }
+  }, [status, markInUse]);
+  const held =
+    status !== "signed-in" || balances.data === undefined
+      ? null
+      : heldIn(balances.data, token.mint);
   const spendableRaw = held === null ? null : spendable(side, token.mint, held);
 
   const decimals = side === "buy" ? USDC.decimals : token.decimals;
@@ -113,13 +125,16 @@ export function useTrade(token: TradeToken, visible: boolean): Trade {
       status === "signed-out" || status === "unavailable"
         ? "signed-out"
         : held !== null
-          ? "ready"
-          : balances.isError && !balances.isFetching
+          ? balances.isError
+            ? "old"
+            : "ready"
+          : // The count stays while it tries again by itself, so the message doesn't blink.
+            balances.errorUpdateCount > 0 && !askedBalance
             ? "failed"
             : "loading",
     retryBalance: () => {
-      touch();
-      checkBalance();
+      markInUse();
+      askBalance(checkBalance());
     },
     problem,
     quote,

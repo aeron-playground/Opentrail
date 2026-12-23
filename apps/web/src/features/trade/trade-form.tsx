@@ -11,7 +11,7 @@ import {
 } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { ApiError, isApiError } from "../../lib/api";
@@ -56,6 +56,9 @@ export function TradeForm({ token, trade }: { token: TradeToken; trade: Trade })
   const buying = side === "buy";
   const sign = localDecimalSign();
   const ready = quote.state === "ready" ? quote.quote : null;
+  const message = messageFor(token, trade);
+  const answer = useRef<HTMLElement>(null);
+  const max = spendableRaw === null ? 0n : wholeCents(spendableRaw);
 
   const fill = (raw: bigint) =>
     trade.setText(amountText(raw, buying ? USDC.decimals : token.decimals, sign));
@@ -124,34 +127,41 @@ export function TradeForm({ token, trade }: { token: TradeToken; trade: Trade })
                   {`$${dollars}`}
                 </Chip>
               ))}
-              <Chip
-                disabled={!spendableRaw}
-                onClick={() => spendableRaw !== null && fill(wholeCents(spendableRaw))}
-              >
+              <Chip disabled={max === 0n} onClick={() => fill(max)}>
                 Max
               </Chip>
             </>
           ) : (
-            SHARE_CHIPS.map((percent) => (
-              <Chip
-                key={percent}
-                disabled={!spendableRaw}
-                onClick={() => spendableRaw !== null && fill(shareOf(spendableRaw, percent))}
-              >
-                {`${percent}%`}
-              </Chip>
-            ))
+            SHARE_CHIPS.map((percent) => {
+              const share = shareOf(spendableRaw ?? 0n, percent);
+              return (
+                <Chip key={percent} disabled={share === 0n} onClick={() => fill(share)}>
+                  {`${percent}%`}
+                </Chip>
+              );
+            })
           )}
         </fieldset>
         <Available token={token} trade={trade} />
       </div>
 
-      <div className="flex min-h-11 flex-col justify-center">
+      <section
+        ref={answer}
+        aria-label="What you get"
+        tabIndex={-1}
+        className="flex min-h-11 flex-col justify-center outline-none"
+      >
         {ready !== null && <Receives quote={ready} token={token} />}
-        <div id={messageId} role="status">
-          <Message token={token} trade={trade} />
+        <div className="flex items-center justify-between gap-3">
+          <div id={messageId} role="status">
+            {message !== null && <MessageText {...message} />}
+          </div>
+          {message?.action !== undefined && (
+            // Pressing it makes it go away, so the keyboard's place moves here first.
+            <ActionButton action={message.action} onPress={() => answer.current?.focus()} />
+          )}
         </div>
-      </div>
+      </section>
 
       {ready !== null && ready.priceImpactBps >= IMPACT_WARN_BPS && (
         <Caution>{`This trade moves the price by ${formatBps(ready.priceImpactBps)}.`}</Caution>
@@ -236,14 +246,22 @@ function Available({ token, trade }: { token: TradeToken; trade: Trade }) {
         {`Available ${
           side === "buy"
             ? formatUsd(wholeCents(spendableRaw), { full: true })
-            : formatTokenAmount(spendableRaw, token.decimals, { symbol: token.symbol })
+            : formatTokenAmount(spendableRaw, token.decimals, {
+                symbol: token.symbol,
+                rounding: "down",
+              })
         }`}
       </p>
-      {side === "sell" && token.mint === SOL.mint && (
+      {side === "sell" && token.mint === SOL.mint && spendableRaw > 0n && (
         <p>
           {`${formatTokenAmount(SOL_FEE_RESERVE_LAMPORTS, SOL.decimals, { symbol: SOL.symbol })} stays in your wallet for network fees.`}
         </p>
       )}
+      <div role="status">
+        {balance === "old" && (
+          <p>We couldn't check your balance just now, so this may be out of date.</p>
+        )}
+      </div>
     </div>
   );
 }
@@ -254,8 +272,8 @@ function Receives({ quote, token }: { quote: Quote; token: TradeToken }) {
   const [about, atLeast] =
     quote.side === "buy"
       ? [
-          formatTokenAmount(expected, token.decimals, { symbol: token.symbol }),
-          formatTokenAmount(least, token.decimals),
+          formatTokenAmount(expected, token.decimals, { symbol: token.symbol, rounding: "down" }),
+          formatTokenAmount(least, token.decimals, { rounding: "down" }),
         ]
       : [formatUsd(wholeCents(expected)), formatUsd(wholeCents(least))];
   return (
@@ -266,74 +284,72 @@ function Receives({ quote, token }: { quote: Quote; token: TradeToken }) {
   );
 }
 
-// One thing at a time: the first that stands between the person and a price.
-function Message({ token, trade }: { token: TradeToken; trade: Trade }) {
-  const { side, problem, balance, quote } = trade;
-  const sign = localDecimalSign();
-  const again = (onClick: () => void, label = "Try again") => (
-    <Button variant="secondary" onClick={onClick}>
-      {label}
-    </Button>
-  );
-  const addFunds = (label: string) => (
-    <Link to="/deposit" className={buttonVariants({ variant: "secondary" })}>
-      {label}
-    </Link>
-  );
+type Action = { label: string; onClick: () => void } | { label: string; to: "/deposit" };
+type Message = { text: string; look: "problem" | "quiet" | "spoken"; action?: Action };
 
+const ADD_FUNDS: Action = { label: "Add funds", to: "/deposit" };
+const ADD_SOL: Action = { label: "Add SOL", to: "/deposit" };
+
+// One thing at a time: the first that stands between the person and a price.
+function messageFor(token: TradeToken, trade: Trade): Message | null {
+  const { side, problem, balance, quote } = trade;
   switch (problem) {
     case "not_a_number":
-      return <Problem>{`Enter a number, such as 1000 or 0${sign}5.`}</Problem>;
-    case "too_many_decimals":
-      return (
-        <Problem>{`Use at most ${side === "buy" ? USDC.decimals : token.decimals} decimals.`}</Problem>
-      );
+      return { look: "problem", text: `Enter a number, such as 1000 or 0${localDecimalSign()}5.` };
+    case "too_many_decimals": {
+      const decimals = side === "buy" ? USDC.decimals : token.decimals;
+      return { look: "problem", text: `Use at most ${decimals} decimals.` };
+    }
     case "too_small":
-      return <Problem>{ERRORS.AMOUNT_TOO_SMALL.message}</Problem>;
+      return { look: "problem", text: ERRORS.AMOUNT_TOO_SMALL.message };
     case "not_enough":
-      return side === "buy" ? (
-        <Problem action={addFunds("Add funds")}>You don't have enough USDC.</Problem>
-      ) : (
-        <Problem>{`You don't have enough ${token.symbol}.`}</Problem>
-      );
+      return side === "buy"
+        ? { look: "problem", text: "You don't have enough USDC.", action: ADD_FUNDS }
+        : { look: "problem", text: `You don't have enough ${token.symbol}.` };
     case "needs_sol":
-      return (
-        <Problem action={addFunds("Add SOL")}>{ERRORS.INSUFFICIENT_SOL_FOR_FEES.message}</Problem>
-      );
+      return { look: "problem", text: ERRORS.INSUFFICIENT_SOL_FOR_FEES.message, action: ADD_SOL };
     case null:
       break;
   }
   if (balance === "failed") {
-    return (
-      <Problem action={again(trade.retryBalance)}>
-        We couldn't check your balance. Try again.
-      </Problem>
-    );
+    return {
+      look: "problem",
+      text: "We couldn't check your balance. Try again.",
+      action: { label: "Try again", onClick: trade.retryBalance },
+    };
   }
   switch (quote.state) {
     case "none":
       return null;
     case "loading":
-      return <p className="text-ink-2">Getting a price…</p>;
+      return { look: "quiet", text: "Getting a price…" };
     case "ready":
-      return <span className="sr-only">Price ready.</span>;
+      return { look: "spoken", text: "Price ready." };
     case "paused":
-      return (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-ink-2">The price is paused.</p>
-          {again(trade.refreshQuote, "Refresh price")}
-        </div>
-      );
-    case "failed": {
-      const { error } = quote;
-      const final = FINAL_CODES.some((code) => isApiError(error, code));
-      return (
-        <Problem action={final ? undefined : again(trade.refreshQuote)}>
-          {quoteProblem(error)}
-        </Problem>
-      );
-    }
+      return {
+        look: "quiet",
+        text: "The price is paused.",
+        action: { label: "Refresh price", onClick: trade.refreshQuote },
+      };
+    case "failed":
+      return {
+        look: "problem",
+        text: quoteProblem(quote.error),
+        action: quoteAction(quote.error, trade),
+      };
   }
+}
+
+function quoteAction(error: Error, trade: Trade): Action | undefined {
+  if (isApiError(error, "INSUFFICIENT_SOL_FOR_FEES")) {
+    return ADD_SOL;
+  }
+  if (isApiError(error, "INSUFFICIENT_BALANCE")) {
+    return trade.side === "buy" ? ADD_FUNDS : undefined;
+  }
+  return FINAL_CODES.some((code) => isApiError(error, code))
+    ? undefined
+    : { label: "Try again", onClick: trade.refreshQuote };
 }
 
 function quoteProblem(error: Error): string {
@@ -346,15 +362,36 @@ function quoteProblem(error: Error): string {
 }
 
 // Problems carry an icon, never color alone.
-function Problem({ children, action }: { children: string; action?: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <p className="flex items-start gap-2">
-        <WarningCircleIcon size={20} aria-hidden="true" className="mt-px shrink-0" />
-        {children}
-      </p>
-      {action !== undefined && <div className="shrink-0">{action}</div>}
-    </div>
+function MessageText({ text, look }: Message) {
+  if (look === "spoken") {
+    return <span className="sr-only">{text}</span>;
+  }
+  return look === "quiet" ? (
+    <p className="text-ink-2">{text}</p>
+  ) : (
+    <p className="flex items-start gap-2">
+      <WarningCircleIcon size={20} aria-hidden="true" className="mt-px shrink-0" />
+      {text}
+    </p>
+  );
+}
+
+function ActionButton({ action, onPress }: { action: Action; onPress: () => void }) {
+  return "to" in action ? (
+    <Link to={action.to} className={cn(buttonVariants({ variant: "secondary" }), "shrink-0")}>
+      {action.label}
+    </Link>
+  ) : (
+    <Button
+      variant="secondary"
+      className="shrink-0"
+      onClick={() => {
+        onPress();
+        action.onClick();
+      }}
+    >
+      {action.label}
+    </Button>
   );
 }
 

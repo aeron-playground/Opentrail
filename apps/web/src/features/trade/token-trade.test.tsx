@@ -16,6 +16,7 @@ const { renderRoute } = await import("../../test/render-route");
 
 const SOL = "So11111111111111111111111111111111111111112";
 const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const FUNDED = { usdc: 412_083_412n, sol: 20_000_000n, tokens: { [JUP]: 1_204_500_000n } };
 
 afterEach(() => setScreenWidth(1024));
@@ -106,6 +107,44 @@ describe("what the person sees", () => {
     expect(amount().value).toBe("0.015");
   });
 
+  test("with less SOL than that, it doesn't claim to keep it", async () => {
+    const { user } = await tokenPage({ mint: SOL, balances: { ...FUNDED, sol: 3_000_000n } });
+    await user.click(button("Sell"));
+    expect(await screen.findByText("Available 0 SOL")).toBeDefined();
+    expect(screen.queryByText(/stays in your wallet/)).toBeNull();
+  });
+
+  test("a quick amount that would be zero can't be pressed", async () => {
+    const { user } = await tokenPage({
+      balances: { ...FUNDED, usdc: 9_000n, tokens: { [JUP]: 1n } },
+    });
+    await screen.findByText("Available $0.00");
+    const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
+    expect(disabled("Max")).toBe(true);
+    await user.click(button("Sell"));
+    expect([disabled("25%"), disabled("50%"), disabled("100%")]).toEqual([true, true, false]);
+  });
+
+  test("signing out takes the balance off the screen at once", async () => {
+    const auth = createFakeAuth({ status: "signed-in" });
+    await tokenPage({ auth });
+    await screen.findByText("Available $412.08");
+    auth.setState({ status: "signed-out" });
+    expect(screen.queryByText(/^Available/)).toBeNull();
+    expect(button("Sign in to buy")).toBeDefined();
+  });
+
+  test("USDC itself can't be traded: it's what people pay with", async () => {
+    const usdc = {
+      ...(FAKE_TOKENS[0] as (typeof FAKE_TOKENS)[number]),
+      mint: USDC,
+      symbol: "USDC",
+    };
+    await tokenPage({ mint: USDC, tokens: [...FAKE_TOKENS, usdc] });
+    expect(screen.getByText(ERRORS.TOKEN_NOT_SUPPORTED.message)).toBeDefined();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
   test("a ready price: what you get, and the least you get", async () => {
     const { user } = await tokenPage();
     await user.type(amount(), "100");
@@ -113,13 +152,24 @@ describe("what the person sees", () => {
     expect(screen.getByText("(at least 122.37)")).toBeDefined();
   });
 
+  test("never promises more than there is: both amounts are rounded down", async () => {
+    const { api, user } = await tokenPage({
+      balances: { ...FUNDED, tokens: { [JUP]: 1_999_999_999n } },
+    });
+    api.setQuotes((request) => Response.json(fakeQuote(request, { minOutRaw: "122375600" })));
+    await user.type(amount(), "100");
+    expect(await screen.findByText("(at least 122.375)")).toBeDefined();
+    await user.click(button("Sell"));
+    expect(screen.getByText("Available 1,999.99 JUP")).toBeDefined();
+  });
+
   test("a sell's price is in dollars, after the fee", async () => {
     const { api, user } = await tokenPage();
     api.setQuotes((request) =>
       Response.json(
         fakeQuote(request, {
-          expectedOutRaw: "50250000",
-          minOutRaw: "50000000",
+          expectedOutRaw: "50259999",
+          minOutRaw: "50009999",
           feeUsdcMicro: "50000",
         }),
       ),
@@ -191,12 +241,12 @@ describe("what stops a trade", () => {
   });
 
   test("a balance that can't load says so, and tries again", async () => {
-    const { user } = await tokenPage({ balancesFail: true });
-    expect(
-      await screen.findByText("We couldn't check your balance. Try again.", {}, { timeout: 3_000 }),
-    ).toBeDefined();
+    const { api, user } = await tokenPage({ balancesFail: true });
+    expect(await screen.findByText("We couldn't check your balance. Try again.")).toBeDefined();
     expect((button("Max") as HTMLButtonElement).disabled).toBe(true);
+    api.setBalancesFail(false);
     await user.click(button("Try again"));
+    expect(await screen.findByText("Available $412.08", {}, { timeout: 2_000 })).toBeDefined();
   });
 
   test("a price that can't be given shows the API's own words, and tries again", async () => {
@@ -206,6 +256,8 @@ describe("what stops a trade", () => {
     expect(await screen.findByText("Fake QUOTE_BUSY.")).toBeDefined();
     api.setQuotes((request) => Response.json(fakeQuote(request)));
     await user.click(button("Try again"));
+    // The button is gone, so the keyboard's place moves to the answer, not to the top of the page.
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "What you get" }));
     expect(await screen.findByText(/^You get about/)).toBeDefined();
     expect(api.quoteRequests).toHaveLength(2);
   });
@@ -218,6 +270,20 @@ describe("what stops a trade", () => {
       await screen.findByText("Fake PRICE_IMPACT_TOO_HIGH. Try a smaller amount."),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test.each([
+    ["INSUFFICIENT_SOL_FOR_FEES", "Add SOL"],
+    ["INSUFFICIENT_BALANCE", "Add funds"],
+    ["AMOUNT_TOO_LARGE", null],
+  ])("when the API answers %s, asking again isn't offered", async (code, link) => {
+    const { api, user } = await tokenPage();
+    api.setQuotes(() => errorResponse(400, code));
+    await user.type(amount(), "10");
+    expect(await screen.findByText(`Fake ${code}.`)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    const links = panel().queryAllByRole("link");
+    expect(links.map((item) => item.textContent)).toEqual(link === null ? [] : [link]);
   });
 
   test("no connection: says what to do, not what broke inside", async () => {
@@ -287,6 +353,10 @@ describe("details", () => {
     api.setQuotes((request) => Response.json(fakeQuote(request, { priceImpactBps: 100 })));
     await user.type(amount(), "100");
     expect(await screen.findByText("This trade moves the price by 1%.")).toBeDefined();
+    api.setQuotes((request) => Response.json(fakeQuote(request, { priceImpactBps: 99 })));
+    await user.click(button("$50"));
+    await screen.findByText(/^You get about/);
+    expect(screen.queryByText(/^This trade moves the price/)).toBeNull();
   });
 
   test("slippage: Edit, save, and the next price uses it", async () => {
@@ -294,6 +364,7 @@ describe("details", () => {
     await user.type(amount(), "100");
     await screen.findByText(/^You get about/);
     await user.click(button("Details"));
+    expect(screen.queryByText(/^Slippage is above/)).toBeNull();
     await user.click(button("Edit slippage"));
     const field = screen.getByLabelText("Slippage in percent");
     await user.clear(field);
@@ -407,6 +478,60 @@ describe("left alone", () => {
     jest.useRealTimers();
   });
 
+  test("typing and changing the slippage both keep the price going", async () => {
+    await quotedPage();
+    await pass(50_000, 500);
+    fireEvent.change(amount(), { target: { value: "50" } });
+    await pass(45_000, 500);
+    expect(screen.getByText(/^You get about/)).toBeDefined();
+
+    fireEvent.click(button("Details"));
+    await pass(50_000, 500);
+    fireEvent.click(button("Edit slippage"));
+    fireEvent.change(screen.getByLabelText("Slippage in percent"), { target: { value: "1" } });
+    fireEvent.click(button("Save"));
+    await pass(45_000, 500);
+    expect(screen.getByText(/^You get about/)).toBeDefined();
+  });
+
+  test("a slow sign-in still ends with a price", async () => {
+    setScreenWidth(1280);
+    const auth = createFakeAuth({ status: "signed-out" });
+    await renderRoute(`/token/${JUP}`, { auth, api: createFakeApi({ balances: FUNDED }) });
+    await pass(500);
+    fireEvent.change(amount(), { target: { value: "100" } });
+    await pass(90_000, 1_000);
+    auth.setState({ status: "signed-in" });
+    await pass(1_000);
+    expect(screen.getByText(/^You get about/)).toBeDefined();
+  });
+
+  test("a balance that keeps failing doesn't blink, and keeps the keyboard's place", async () => {
+    setScreenWidth(1280);
+    const auth = createFakeAuth({ status: "signed-in" });
+    const api = createFakeApi({ balancesFail: true });
+    await renderRoute(`/token/${JUP}`, { auth, api });
+    await pass(2_000);
+    const again = button("Try again");
+    again.focus();
+    for (let step = 0; step < 60; step += 1) {
+      await pass(400, 200);
+      expect(document.activeElement).toBe(again);
+    }
+  });
+
+  test("says when the balance on the screen may be old, until it's checked again", async () => {
+    const { api } = await quotedPage();
+    const old = "We couldn't check your balance just now, so this may be out of date.";
+    api.setBalancesFail(true);
+    await pass(9_000);
+    expect(screen.getByText("Available $412.08")).toBeDefined();
+    expect(screen.getByText(old)).toBeDefined();
+    api.setBalancesFail(false);
+    await pass(7_000);
+    expect(screen.queryByText(old)).toBeNull();
+  });
+
   async function quotedPage() {
     setScreenWidth(1280);
     const auth = createFakeAuth({ status: "signed-in" });
@@ -440,6 +565,7 @@ describe("left alone", () => {
     const prices = api.quoteRequests.length;
     api.setBalances({ ...FUNDED, usdc: 50_000_000n });
     fireEvent.click(button("Refresh price"));
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "What you get" }));
     await pass(1_000);
     expect(balanceChecks()).toBe(checks + 1);
     expect(api.quoteRequests).toHaveLength(prices + 1);
