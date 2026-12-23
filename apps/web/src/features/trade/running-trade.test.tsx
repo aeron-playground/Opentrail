@@ -106,7 +106,11 @@ describe("useRunningTrade", () => {
 
     sign("signed");
     await pass(0);
-    expect(app.now().trade?.progress).toEqual({ step: "confirming", slow: false });
+    expect(app.now().trade?.progress).toEqual({
+      step: "confirming",
+      slow: false,
+      signature: FAKE_SIGNATURE,
+    });
 
     app.api.setTrade({ status: "confirmed" });
     await pass(2_000);
@@ -233,9 +237,17 @@ describe("useRunningTrade", () => {
     const app = await setup();
     await app.confirm();
     await pass(59_000, 500);
-    expect(app.now().trade?.progress).toEqual({ step: "confirming", slow: false });
+    expect(app.now().trade?.progress).toEqual({
+      step: "confirming",
+      slow: false,
+      signature: FAKE_SIGNATURE,
+    });
     await pass(1_500);
-    expect(app.now().trade?.progress).toEqual({ step: "confirming", slow: true });
+    expect(app.now().trade?.progress).toEqual({
+      step: "confirming",
+      slow: true,
+      signature: FAKE_SIGNATURE,
+    });
     app.api.setTrade({ status: "expired" });
     await pass(2_000);
     expect(app.step()).toBe("expired");

@@ -25,7 +25,7 @@ export type Progress =
   | { step: SendStep }
   | { step: "not-sent"; reason: NotSent }
   /** Sent. `slow`: it takes longer than usual. */
-  | { step: "confirming"; slow: boolean }
+  | { step: "confirming"; slow: boolean; signature: string | null }
   | { step: "confirmed" | "failed" | "expired"; status: SwapStatus; at: Date };
 
 export type RunningTrade = { quote: Quote; token: TradeToken; progress: Progress };
@@ -105,7 +105,7 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
       return { step: press.phase };
     }
     return endedStatus === null
-      ? { step: "confirming", slow }
+      ? { step: "confirming", slow, signature: status.data?.signature ?? null }
       : { step: endedStatus.status, status: endedStatus, at: new Date(status.dataUpdatedAt) };
   }
 

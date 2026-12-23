@@ -1,12 +1,9 @@
-import { formatBps, formatPrice, formatTokenAmount, formatUsd } from "@repo/format";
-import { marketValue } from "@repo/pnl";
-import { SOL } from "@repo/solana";
-import type { ReactNode } from "react";
-import { useToken } from "../tokens/use-token";
+import { formatBps, formatPrice } from "@repo/format";
 import { priceOf, type Quote } from "./amount";
+import { Row } from "./row";
 import { SlippageField } from "./slippage-field";
-
-const CENT_MICRO = 10_000n;
+import { costInSol, costInUsd } from "./trade-words";
+import { useSolPrice } from "./use-sol-price";
 
 /** Everything a trade costs, and how it's made. Without a price, only what can be set. */
 export function QuoteDetails({
@@ -20,7 +17,7 @@ export function QuoteDetails({
   slippageBps: number;
   onSlippageChange: (bps: number) => void;
 }) {
-  const solPrice = useToken(SOL.mint).data?.priceUsd ?? null;
+  const solPrice = useSolPrice();
   const price = quote === null ? null : priceOf(quote, tokenDecimals);
 
   return (
@@ -32,16 +29,16 @@ export function QuoteDetails({
             <Row label="Price impact">{formatBps(quote.priceImpactBps)}</Row>
             {BigInt(quote.feeUsdcMicro) > 0n && (
               <Row label={`Platform fee (${formatBps(quote.feeBps)})`}>
-                {smallUsd(BigInt(quote.feeUsdcMicro))}
+                {costInUsd(BigInt(quote.feeUsdcMicro))}
               </Row>
             )}
             {quote.providerFeeBps > 0 && (
               <Row label="Swap provider's fee">{formatBps(quote.providerFeeBps)}</Row>
             )}
-            <Row label="Network fee">{solCost(BigInt(quote.networkFeeLamports), solPrice)}</Row>
+            <Row label="Network fee">{costInSol(BigInt(quote.networkFeeLamports), solPrice)}</Row>
             {BigInt(quote.accountRentLamports) > 0n && (
               <Row label="New token accounts (one time)">
-                {solCost(BigInt(quote.accountRentLamports), solPrice)}
+                {costInSol(BigInt(quote.accountRentLamports), solPrice)}
               </Row>
             )}
           </>
@@ -55,21 +52,3 @@ export function QuoteDetails({
     </>
   );
 }
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-line border-b py-3">
-      <dt className="text-ink-2">{label}</dt>
-      <dd className="min-w-0 text-right tabular-nums">{children}</dd>
-    </div>
-  );
-}
-
-// "$0.00" would read as free.
-const smallUsd = (micro: bigint) =>
-  micro < CENT_MICRO ? `Less than ${formatUsd(CENT_MICRO)}` : formatUsd(micro);
-
-const solCost = (lamports: bigint, solPrice: string | null) =>
-  solPrice === null
-    ? formatTokenAmount(lamports, SOL.decimals, { symbol: SOL.symbol })
-    : smallUsd(marketValue(lamports, SOL.decimals, solPrice));

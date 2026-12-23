@@ -1,12 +1,15 @@
 import { ERRORS } from "@repo/shared";
 import { USDC } from "@repo/solana";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Sheet } from "../../components/ui/sheet";
 import { useMediaQuery } from "../../lib/use-media-query";
 import type { TokenDetail } from "../tokens/use-token";
 import type { Side } from "./amount";
+import { ReviewTrade } from "./review-trade";
+import { useRunningTrade } from "./running-trade";
 import { TradeForm } from "./trade-form";
+import { TradeResult } from "./trade-result";
 import { useTrade } from "./use-trade";
 
 // The same width as Tailwind's lg, where the page gets its second column.
@@ -31,22 +34,94 @@ export function TokenTrade({ token }: { token: TokenDetail }) {
 
 function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const titleId = useId();
+  const { trade: last, open, confirm, clear } = useRunningTrade();
+  const running = last?.token.mint === token.mint ? last : null;
   // Held here, above both places for the form, so turning a tablet keeps the amount and the price.
-  const trade = useTrade(token, wide || sheetOpen);
+  // A trade that was made has used its price: this drops it, and the form asks for a new one.
+  const trade = useTrade(token, (wide || sheetOpen) && running === null);
   const title = `Trade ${token.symbol}`;
 
-  if (wide) {
-    return (
-      <TradeColumn label={title}>
-        <TradeForm token={token} trade={trade} />
-      </TradeColumn>
-    );
+  const view =
+    running !== null ? "result" : reviewing && trade.balance !== "signed-out" ? "review" : "form";
+  // The keyboard's place goes along to the next view, but isn't taken when the page opens.
+  const place = useRef<HTMLElement | null>(null);
+  const setPlace = (element: HTMLElement | null) => {
+    place.current = element;
+  };
+  const shown = useRef(view);
+  useEffect(() => {
+    if (shown.current !== view) {
+      shown.current = view;
+      place.current?.focus();
+    }
+  }, [view]);
+
+  function backToForm({ keepAmount }: { keepAmount: boolean }) {
+    clear();
+    setReviewing(false);
+    if (keepAmount) {
+      trade.touch();
+    } else {
+      trade.setText("");
+    }
   }
 
-  function open(side: Side) {
-    trade.setSide(side);
+  const body =
+    running !== null ? (
+      <TradeResult
+        running={running}
+        headingRef={setPlace}
+        onDone={() => backToForm({ keepAmount: false })}
+        onAgain={() => backToForm({ keepAmount: true })}
+        onReviewAgain={() => {
+          backToForm({ keepAmount: true });
+          setReviewing(true);
+        }}
+      />
+    ) : view === "review" ? (
+      <ReviewTrade
+        token={token}
+        trade={trade}
+        headingRef={setPlace}
+        onBack={() => setReviewing(false)}
+        onConfirm={(quote) => {
+          confirm(quote, token);
+          setReviewing(false);
+        }}
+      />
+    ) : (
+      <TradeForm
+        token={token}
+        trade={trade}
+        formRef={setPlace}
+        waitsFor={open && last !== null ? last.token.symbol : null}
+        onReview={() => {
+          trade.touch();
+          setReviewing(true);
+        }}
+      />
+    );
+
+  if (wide) {
+    return <TradeColumn label={title}>{body}</TradeColumn>;
+  }
+
+  function openSheet(side: Side) {
+    if (running === null) {
+      trade.setSide(side);
+      setReviewing(false);
+    }
     setSheetOpen(true);
+  }
+
+  function closeSheet() {
+    setSheetOpen(false);
+    // A result that was seen is put away. A trade that still runs stays.
+    if (running !== null && !open) {
+      backToForm({ keepAmount: running.progress.step !== "confirmed" });
+    }
   }
 
   return (
@@ -57,19 +132,19 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
       <fieldset className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] z-10 border-line border-t bg-paper px-4 py-3">
         <legend className="sr-only">Trade</legend>
         <div className="mx-auto grid max-w-feed grid-cols-2 gap-3">
-          <Button variant="buy" onClick={() => open("buy")}>
+          <Button variant="buy" onClick={() => openSheet("buy")}>
             Buy
           </Button>
-          <Button variant="sell" onClick={() => open("sell")}>
+          <Button variant="sell" onClick={() => openSheet("sell")}>
             Sell
           </Button>
         </div>
       </fieldset>
-      <Sheet open={sheetOpen} onClose={() => setSheetOpen(false)} labelledBy={titleId}>
+      <Sheet open={sheetOpen} onClose={closeSheet} labelledBy={titleId}>
         <h2 id={titleId} className="mb-5 pr-10 font-semibold text-section">
           {title}
         </h2>
-        {sheetOpen && <TradeForm token={token} trade={trade} />}
+        {sheetOpen && body}
       </Sheet>
     </>
   );

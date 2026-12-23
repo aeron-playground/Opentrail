@@ -10,7 +10,7 @@ export type Side = "buy" | "sell";
 export type Quote = components["schemas"]["SwapQuote"];
 export type DecimalSign = "." | ",";
 
-const CENT_MICRO = 10_000n;
+export const CENT_MICRO = 10_000n;
 
 /** The sign between whole and fraction where this person lives: "0.5" or "0,5". */
 export function localDecimalSign(locale?: string): DecimalSign {
