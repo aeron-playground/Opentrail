@@ -7,6 +7,7 @@ import type { Candle } from "../features/tokens/use-candles";
 import type { TokenDetail } from "../features/tokens/use-token";
 import type { TokenListItem } from "../features/tokens/use-tokens";
 import type { Quote } from "../features/trade/amount";
+import type { SwapStatus } from "../features/trade/send-trade";
 import { FAKE_TOKEN } from "./fake-auth";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -96,10 +97,16 @@ function detailOf({ rank, sparkline7d: _, ...token }: TokenListItem): TokenDetai
   };
 }
 
+// Not a real signature: made up for these tests.
+export const FAKE_SIGNATURE = "FakeSignatureForTests";
+
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export type QuoteRequest = components["schemas"]["SwapQuoteRequest"];
 type QuoteAnswer = (request: QuoteRequest) => Response | Promise<Response>;
+type Submit = { id: string; transaction: string };
+/** `take` marks the trade as sent, as the real API does, and gives its usual answer. */
+type SubmitAnswer = (submit: Submit, take: () => Response) => Response | Promise<Response>;
 type FakeBalances = { usdc?: bigint; sol?: bigint; tokens?: Record<string, bigint> };
 
 // $100 buys 122.99 of a token with 6 decimals; other amounts give the same numbers.
@@ -146,6 +153,13 @@ export type FakeApi = {
   setQuotes: (answer: QuoteAnswer) => void;
   /** What each price request asked for, oldest first. */
   quoteRequests: QuoteRequest[];
+  /** Every signed trade that came in, oldest first. */
+  submits: Submit[];
+  /** How POST /v1/swaps/{id}/submit answers from now on. */
+  setSubmits: (answer: SubmitAnswer) => void;
+  /** Where the trade stands from now on, for GET /v1/swaps/{id}. */
+  setTrade: (changes: Partial<SwapStatus>) => void;
+  setTradeFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens fails from now on. */
   setTokensFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens/{mint} and its candles fail from now on. */
@@ -195,6 +209,10 @@ export function createFakeApi({
   let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
   let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
   const quoteRequests: QuoteRequest[] = [];
+  let answerSubmit: SubmitAnswer = (_, take) => take();
+  const submits: Submit[] = [];
+  let trade = { status: "built", signature: null, reason: null, message: null } as SwapStatus;
+  let tradeFails = false;
   let me = initialMe;
   let notReady = walletNotReadyTimes;
   const nextSuggestions = [...suggestions];
@@ -256,7 +274,17 @@ export function createFakeApi({
   return {
     requests,
     quoteRequests,
+    submits,
     me: () => me,
+    setSubmits: (answer) => {
+      answerSubmit = answer;
+    },
+    setTrade: (changes) => {
+      trade = { ...trade, ...changes };
+    },
+    setTradeFail: (fail) => {
+      tradeFails = fail;
+    },
     setQuotes: (answer) => {
       answerQuote = answer;
     },
@@ -351,6 +379,25 @@ export function createFakeApi({
         const body = (await request.json()) as QuoteRequest;
         quoteRequests.push(body);
         return answerQuote(body);
+      }
+      const swap = /^\/v1\/swaps\/([^/]+)(\/submit)?$/.exec(pathname);
+      if (swap?.[1] !== undefined) {
+        if (request.headers.get("authorization") !== `Bearer ${FAKE_TOKEN}`) {
+          return errorResponse(401, "UNAUTHORIZED");
+        }
+        const id = swap[1];
+        if (swap[2] === undefined) {
+          return tradeFails ? errorResponse(500, "INTERNAL") : Response.json({ ...trade, id });
+        }
+        const { transaction } = (await request.json()) as { transaction: string };
+        const submit = { id, transaction };
+        submits.push(submit);
+        return answerSubmit(submit, () => {
+          if (trade.status === "built") {
+            trade = { ...trade, status: "submitted", signature: FAKE_SIGNATURE };
+          }
+          return Response.json({ ...trade, id });
+        });
       }
       if (pathname !== "/v1/me") {
         return errorResponse(404, "NOT_FOUND");

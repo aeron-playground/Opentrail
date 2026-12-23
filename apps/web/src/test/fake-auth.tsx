@@ -17,9 +17,12 @@ export type FakeAuth = {
     oauth: OAuthProvider[];
     signOuts: number;
     exports: string[];
+    signed: { transaction: string; address: string }[];
   };
   getAccessToken: () => Promise<string | null>;
   setState: (next: Partial<State>) => void;
+  /** How the wallet answers from now on. */
+  setSign: (sign: (transaction: string) => Promise<string>) => void;
 };
 
 type FakeAuthOptions = {
@@ -38,7 +41,15 @@ export function createFakeAuth({
   oauthFails = false,
   exportFails = false,
 }: FakeAuthOptions = {}): FakeAuth {
-  const calls: FakeAuth["calls"] = { emails: [], codes: [], oauth: [], signOuts: 0, exports: [] };
+  const calls: FakeAuth["calls"] = {
+    emails: [],
+    codes: [],
+    oauth: [],
+    signOuts: 0,
+    exports: [],
+    signed: [],
+  };
+  let sign = async (transaction: string) => `signed:${transaction}`;
   let state: State = { status, oauthFailed };
   let render: (next: State) => void = () => {};
   const update = (next: Partial<State>) => {
@@ -81,6 +92,10 @@ export function createFakeAuth({
             throw new Error("fake: export window didn't open");
           }
         },
+        signTransaction: (transaction, address) => {
+          calls.signed.push({ transaction, address });
+          return sign(transaction);
+        },
         getAccessToken: async () => (state.status === "signed-in" ? FAKE_TOKEN : null),
       }),
       [current],
@@ -93,5 +108,8 @@ export function createFakeAuth({
     calls,
     getAccessToken: async () => (state.status === "signed-in" ? FAKE_TOKEN : null),
     setState: (next) => act(() => update(next)),
+    setSign: (next) => {
+      sign = next;
+    },
   };
 }

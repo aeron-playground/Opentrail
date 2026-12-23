@@ -6,6 +6,7 @@ import { useAuth } from "../auth/auth-context";
 import { TOKEN_DETAILS_QUERY_KEY, TOKENS_QUERY_KEY } from "../tokens/query-keys";
 import type { TokenDetail } from "../tokens/use-token";
 import type { TokenList } from "../tokens/use-tokens";
+import { TRADE_STATUS_QUERY_KEY } from "../trade/query-keys";
 import { BALANCES_QUERY_KEY } from "../wallet/query-keys";
 import { useLivePricesWanted } from "./live-prices";
 
@@ -91,6 +92,9 @@ export function LiveUpdates({
           onMessage: (message) => {
             if (message.type === "balance.changed") {
               refreshBalances();
+            }
+            if (message.type === "swap.status") {
+              void queryClient.invalidateQueries({ queryKey: TRADE_STATUS_QUERY_KEY });
             }
             if (message.type === "price") {
               applyPrices(message.items);
