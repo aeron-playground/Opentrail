@@ -1119,6 +1119,11 @@ export interface components {
              * @example 58095
              */
             networkFeeLamports: string;
+            /**
+             * @description What opening token accounts costs, once, on top of the network fee: one for the token you get, and one for each token the route stops at, if your wallet has none yet. Closing an account gives it back. In raw units, as a string so no digit is lost.
+             * @example 754475
+             */
+            accountRentLamports: string;
             /** @description The unsigned transaction, base64. Sign it in the wallet and submit it unchanged. */
             transaction: string;
             /**

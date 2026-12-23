@@ -27,7 +27,7 @@ export const ERRORS = {
   },
   // Too many requests from one person in a short time. The answer carries Retry-After.
   RATE_LIMITED: { status: 429, message: "Too many requests. Try again in a few seconds." },
-  // Trading. The app shows the token's name and the current limits around these messages.
+  // Trading. The app shows the token's name around these messages.
   // Not listed, or marked high risk.
   TOKEN_NOT_SUPPORTED: { status: 400, message: "This token isn't available to trade." },
   AMOUNT_TOO_SMALL: { status: 400, message: "The minimum trade is $1." },

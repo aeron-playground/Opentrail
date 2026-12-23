@@ -19,6 +19,8 @@ export type SolanaReader = {
    * compute unit, one per recent slot. At most 128 accounts.
    */
   getRecentPriorityFees(accounts: readonly string[]): Promise<bigint[]>;
+  /** The lamports a new account of this size must hold; whoever opens it pays them. */
+  getAccountRent(bytes: number): Promise<bigint>;
 };
 
 export type BlockhashLifetime = { blockhash: Blockhash; lastValidBlockHeight: bigint };

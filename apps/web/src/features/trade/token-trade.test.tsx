@@ -337,6 +337,21 @@ describe("details", () => {
     expect(Object.keys(rows()).join()).not.toContain("Platform fee");
   });
 
+  test("a first buy shows what new token accounts cost, and only then", async () => {
+    const { api, user } = await tokenPage();
+    api.setQuotes((request) =>
+      Response.json(fakeQuote(request, { accountRentLamports: "754475" })),
+    );
+    await user.type(amount(), "100");
+    await screen.findByText(/^You get about/);
+    await user.click(button("Details"));
+    await waitFor(() => expect(rows()["New token accounts (one time)"]).toBe("$0.09"));
+    api.setQuotes((request) => Response.json(fakeQuote(request)));
+    await user.click(button("$50"));
+    await screen.findByText(/^You get about/);
+    await waitFor(() => expect(Object.keys(rows()).join()).not.toContain("New token accounts"));
+  });
+
   test("the network fee is in SOL while SOL has no price", async () => {
     const tokens = FAKE_TOKENS.map((token) =>
       token.mint === SOL ? { ...token, priceUsd: null } : token,

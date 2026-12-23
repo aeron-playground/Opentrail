@@ -102,6 +102,12 @@ const QuoteSchema = z
       "The most the network can take: the signature fee plus the priority fee.",
       "58095",
     ),
+    accountRentLamports: rawAmount(
+      "What opening token accounts costs, once, on top of the network fee: one for the token you " +
+        "get, and one for each token the route stops at, if your wallet has none yet. " +
+        "Closing an account gives it back.",
+      "754475",
+    ),
     transaction: z.string().openapi({
       description:
         "The unsigned transaction, base64. Sign it in the wallet and submit it unchanged.",
@@ -292,6 +298,7 @@ export function swapRoutes({ privy, users, swaps, submits }: SwapDeps) {
     minOutRaw: quote.minOutRaw.toString(),
     feeUsdcMicro: quote.feeUsdcMicro.toString(),
     networkFeeLamports: quote.networkFeeLamports.toString(),
+    accountRentLamports: quote.accountRentLamports.toString(),
     expiresAt: quote.expiresAt.toISOString(),
   });
 

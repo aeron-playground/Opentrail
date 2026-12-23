@@ -135,6 +135,7 @@ export function fakeQuote(
     routeLabel: "Raydium CLMM",
     providerFeeBps: 0,
     networkFeeLamports: "58095",
+    accountRentLamports: "0",
     transaction: "ZmFrZQ==",
     expiresAt: new Date(Date.now() + 20_000).toISOString(),
     ...changes,

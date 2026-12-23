@@ -638,6 +638,11 @@
             "description": "The most the network can take: the signature fee plus the priority fee. In raw units, as a string so no digit is lost.",
             "example": "58095"
           },
+          "accountRentLamports": {
+            "type": "string",
+            "description": "What opening token accounts costs, once, on top of the network fee: one for the token you get, and one for each token the route stops at, if your wallet has none yet. Closing an account gives it back. In raw units, as a string so no digit is lost.",
+            "example": "754475"
+          },
           "transaction": {
             "type": "string",
             "description": "The unsigned transaction, base64. Sign it in the wallet and submit it unchanged."
@@ -665,6 +670,7 @@
           "routeLabel",
           "providerFeeBps",
           "networkFeeLamports",
+          "accountRentLamports",
           "transaction",
           "expiresAt"
         ]

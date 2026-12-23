@@ -19,17 +19,19 @@ export type AppErrorOptions = ErrorOptions & {
   // How long until the same request can succeed, such as the wait before the next username
   // change. The answer carries it as the Retry-After header.
   retryAfterSeconds?: number;
+  // Words for the client in place of the code's own, such as with the current limit in them.
+  message?: string;
 };
 
 // Throw this for any failure the client should see. The code decides the HTTP status and the
-// message, so the same problem looks the same on every route.
+// usual message, so the same problem looks the same on every route.
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly status: ErrorStatus;
   readonly retryAfterSeconds: number | undefined;
 
   constructor(code: ErrorCode, options?: AppErrorOptions) {
-    super(ERRORS[code].message, options);
+    super(options?.message ?? ERRORS[code].message, options);
     this.name = "AppError";
     this.code = code;
     this.status = ERRORS[code].status;
@@ -46,8 +48,12 @@ const HTTP_EXCEPTION_CODES: Partial<Record<number, ErrorCode>> = {
   415: "VALIDATION_FAILED", // body sent with the wrong content type
 };
 
-export function errorResponse(c: Context<RequestIdEnv>, code: ErrorCode): Response {
-  const { status, message } = ERRORS[code];
+export function errorResponse(
+  c: Context<RequestIdEnv>,
+  code: ErrorCode,
+  message: string = ERRORS[code].message,
+): Response {
+  const { status } = ERRORS[code];
   const body: ErrorBody = { error: { code, message, requestId: c.var.requestId } };
   return c.json(body, status);
 }
@@ -65,7 +71,8 @@ export function errorHandler(logger: Logger): ErrorHandler<RequestIdEnv> {
       // The details go to our logs only. The client gets the generic message and the request id.
       logger.error({ err: error, requestId: c.var.requestId }, "request failed");
     }
-    return errorResponse(c, code);
+    // Only an AppError's words are written for clients; any other error's could hold secrets.
+    return errorResponse(c, code, error instanceof AppError ? error.message : undefined);
   };
 }
 
