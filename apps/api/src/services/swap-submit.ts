@@ -54,8 +54,7 @@ export function createSwapSubmit({
     return intent;
   }
 
-  // In one step, so of two submits at once only one gets the trade; the other gets null. Null too
-  // when the price expired on the way here: the app may already have said that nothing was sent.
+  // In one step, so of two submits at once only one gets the trade; the other gets null.
   async function claim(id: string, signature: string): Promise<SwapIntent | null> {
     try {
       const [claimed] = await db
@@ -65,7 +64,7 @@ export function createSwapSubmit({
           and(
             eq(swapIntents.id, id),
             eq(swapIntents.status, "built"),
-            // The database's clock at this moment, not ours from before a wait.
+            // Again, by the database's clock now: after a long wait the app has said "not sent".
             gt(swapIntents.expiresAt, sql`clock_timestamp()`),
           ),
         )
