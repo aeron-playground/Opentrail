@@ -14,7 +14,7 @@ import {
   getBase64Encoder,
   getTransactionDecoder,
 } from "@solana/kit";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { type SwapStatusView, swapStatusView } from "./swap-status";
 import type { TxSender } from "./tx-sender";
 
@@ -60,7 +60,14 @@ export function createSwapSubmit({
       const [claimed] = await db
         .update(swapIntents)
         .set({ status: "submitted", signature, submittedAt: now() })
-        .where(and(eq(swapIntents.id, id), eq(swapIntents.status, "built")))
+        .where(
+          and(
+            eq(swapIntents.id, id),
+            eq(swapIntents.status, "built"),
+            // Again, by the database's clock now: after a long wait the app has said "not sent".
+            gt(swapIntents.expiresAt, sql`clock_timestamp()`),
+          ),
+        )
         .returning();
       return claimed ?? null;
     } catch (error) {
@@ -92,7 +99,12 @@ export function createSwapSubmit({
       // Saved before it's sent: if we stop in between, it expires, and nothing was spent.
       const claimed = await claim(id, check.signature);
       if (claimed === null) {
-        return swapStatusView(await find(userId, id));
+        const current = await find(userId, id);
+        // Never "built": the app reads any answer as "taken".
+        if (current.status === "built") {
+          throw new AppError("QUOTE_EXPIRED");
+        }
+        return swapStatusView(current);
       }
       sender.follow(claimed, exactForm(transaction));
       return swapStatusView(claimed);
