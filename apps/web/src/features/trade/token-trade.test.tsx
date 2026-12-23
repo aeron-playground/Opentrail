@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { ERRORS } from "@repo/shared";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,7 +6,7 @@ import { pass } from "../../test/fake-clock";
 import { setScreenWidth } from "../../test/screen";
 
 // The chart draws on a canvas, which the test page doesn't have.
-mock.module("../tokens/price-chart", () => ({ PriceChart: () => null }));
+await import("../../test/fake-chart");
 
 const { createFakeApi, errorResponse, fakeQuote, FAKE_TOKENS } = await import(
   "../../test/fake-api"
