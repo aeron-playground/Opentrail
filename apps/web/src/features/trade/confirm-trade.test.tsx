@@ -491,6 +491,15 @@ describe("when it doesn't work", () => {
     expect(heading("Waiting for Solana to confirm…")).toBeDefined();
   });
 
+  test("signing out while the account loads signs nothing", async () => {
+    const { api, auth } = await review("buy", { meFails: true });
+    api.setMeFail(false);
+    click("Confirm buy");
+    auth.setState({ status: "signed-out" });
+    await pass(1_000);
+    expect(auth.calls.signed).toEqual([]);
+  });
+
   test("the wallet didn't sign", async () => {
     const { auth } = await review();
     auth.setSign(() => Promise.reject(new Error("fake: refused")));
