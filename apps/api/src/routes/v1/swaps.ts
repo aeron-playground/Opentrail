@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { SLIPPAGE_BPS, SWAP_FAILURE_REASONS, SWAP_STATUSES } from "@repo/shared";
+import { HIGH_IMPACT_BPS, SLIPPAGE_BPS, SWAP_FAILURE_REASONS, SWAP_STATUSES } from "@repo/shared";
 import { isSolanaAddress } from "@repo/solana";
 import { ErrorBodySchema } from "../../lib/errors";
 import { createRouter } from "../../lib/router";
@@ -7,7 +7,7 @@ import { type AuthEnv, BEARER_AUTH, requireAuth } from "../../middleware/auth";
 import { limitPerUser } from "../../middleware/rate-limit";
 import type { PrivyProvider } from "../../providers/privy/types";
 import type { SwapSubmit } from "../../services/swap-submit";
-import { HIGH_IMPACT_BPS, QUOTE_TTL_MS, type Quote, type SwapService } from "../../services/swaps";
+import { QUOTE_TTL_MS, type Quote, type SwapService } from "../../services/swaps";
 import type { UserService } from "../../services/users";
 
 // A whole number above zero with no leading zeros, up to 40 digits like the database column.

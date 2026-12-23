@@ -2,6 +2,7 @@ export { APP_NAME } from "./brand";
 export {
   BPS_PER_WHOLE,
   FEE_BPS,
+  HIGH_IMPACT_BPS,
   IMPACT_WARN_BPS,
   MICRO_USDC_PER_USD,
   MIN_TRADE_MICRO_USDC,

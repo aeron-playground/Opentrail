@@ -36,21 +36,29 @@ export function useQuote({
   amountRaw: bigint | null;
   slippageBps: number;
   inUse: boolean;
-}): QuoteState & { refresh: () => void } {
+}): QuoteState & {
+  refresh: () => void;
+  /** Asks again for a price that was refused because it moves the market a lot. */
+  acceptImpact: () => void;
+} {
   const api = useApi();
   const { status } = useAuth();
   const wanted = status === "signed-in" && amountRaw !== null;
   // One text for the whole trade, so a change to any part of it waits until typing stops.
   const trade = `${side}:${mint}:${amountRaw}:${slippageBps}`;
+  // For exactly this trade: a change to any part of it is refused at first again.
+  const [impactAcceptedFor, setImpactAcceptedFor] = useState<string | null>(null);
+  const acceptHighImpact = impactAcceptedFor === trade;
+  const acceptImpact = () => setImpactAcceptedFor(trade);
   const settled = useDebouncedValue(trade, QUOTE_TIMING.settleMs) === trade;
 
   const query = useQuery({
-    queryKey: [...QUOTE_QUERY_KEY, trade],
+    queryKey: [...QUOTE_QUERY_KEY, trade, acceptHighImpact],
     queryFn: async () =>
       unwrap(
         await api.POST("/v1/swaps/quote", {
-          // A price that moves the market a lot is refused, and the person is told.
-          body: { side, mint, amountRaw: String(amountRaw), slippageBps, acceptHighImpact: false },
+          // Without the person's yes, a price that moves the market a lot is refused.
+          body: { side, mint, amountRaw: String(amountRaw), slippageBps, acceptHighImpact },
         }),
       ),
     enabled: wanted && settled && inUse,
@@ -71,19 +79,20 @@ export function useQuote({
       ask(query.refetch({ cancelRefetch: false }));
     }
   };
+  const actions = { refresh, acceptImpact };
   if (!wanted) {
-    return { state: "none", refresh };
+    return { state: "none", ...actions };
   }
   if (query.data !== undefined && fresh) {
-    return { state: "ready", quote: query.data, refresh };
+    return { state: "ready", quote: query.data, ...actions };
   }
   // Trying again by itself doesn't hide what went wrong: that would blink every 15 seconds.
   if (!settled || (query.fetchStatus !== "idle" && (asked || query.error === null))) {
-    return { state: "loading", refresh };
+    return { state: "loading", ...actions };
   }
   return query.error === null
-    ? { state: "paused", refresh }
-    : { state: "failed", error: query.error, refresh };
+    ? { state: "paused", ...actions }
+    : { state: "failed", error: query.error, ...actions };
 }
 
 // Counted from when the answer came, on one clock: the person's own may be hours off.

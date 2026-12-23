@@ -36,6 +36,8 @@ export type Trade = {
   problem: AmountProblem | "needs_sol" | "not_a_number" | "too_many_decimals" | null;
   quote: QuoteState;
   refreshQuote: () => void;
+  /** Shows the price of a trade that was refused because it moves the price a lot. */
+  acceptImpact: () => void;
   /** The person did something here: the price stays fresh for another minute. */
   touch: () => void;
 };
@@ -80,7 +82,7 @@ export function useTrade(token: TradeToken, visible: boolean, firstSide: Side = 
   const amountRaw = parseAmount(text, decimals, localDecimalSign());
   const problem = findProblem();
 
-  const { refresh, ...quote } = useQuote({
+  const { refresh, acceptImpact, ...quote } = useQuote({
     side,
     mint: token.mint,
     amountRaw: visible && held !== null && problem === null && amountRaw !== 0n ? amountRaw : null,
@@ -146,6 +148,10 @@ export function useTrade(token: TradeToken, visible: boolean, firstSide: Side = 
     refreshQuote: () => {
       touch();
       refresh();
+    },
+    acceptImpact: () => {
+      touch();
+      acceptImpact();
     },
     touch,
   };

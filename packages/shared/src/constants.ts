@@ -15,8 +15,11 @@ export const FEE_BPS = 10n;
 /** How far the price may move before a trade fails, in basis points. */
 export const SLIPPAGE_BPS = { min: 10, usual: 50, warnAbove: 100, max: 300 } as const;
 
-/** From this price impact on, in basis points, the app warns. The API refuses from 500. */
+/** From this price impact on, in basis points, the app warns. */
 export const IMPACT_WARN_BPS = 100;
+
+/** From this price impact on, in basis points, a trade needs a second yes. */
+export const HIGH_IMPACT_BPS = 500;
 
 /** The SOL a wallet needs to trade, in lamports: 0.005 SOL. */
 export const SOL_FEE_RESERVE_LAMPORTS = 5_000_000n;

@@ -1,7 +1,8 @@
 import { formatBps } from "@repo/format";
-import { type RefCallback, useEffect, useRef } from "react";
+import { HIGH_IMPACT_BPS } from "@repo/shared";
+import { type RefCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
-import type { Quote } from "./amount";
+import { impactPercent, type Quote } from "./amount";
 import { Row } from "./row";
 import { TradeCautions, TradeMessage } from "./trade-message";
 import { costInSol, costInUsd, tradeWords } from "./trade-words";
@@ -28,6 +29,13 @@ export function ReviewTrade({
 }) {
   const { side } = trade;
   const quote = trade.quote.state === "ready" ? trade.quote.quote : null;
+  // The highest impact the person said yes to, in percent. A worse one needs a new yes.
+  const [accepted, setAccepted] = useState<number | null>(null);
+  const impact =
+    quote !== null && quote.priceImpactBps >= HIGH_IMPACT_BPS
+      ? impactPercent(quote.priceImpactBps)
+      : null;
+  const agreed = impact === null || (accepted !== null && impact <= accepted);
   return (
     <div className="flex flex-col gap-4">
       <h2 ref={headingRef} tabIndex={-1} className="font-semibold text-section outline-none">
@@ -42,12 +50,23 @@ export function ReviewTrade({
         )}
       </TradeMessage>
       <TradeCautions trade={trade} />
+      {impact !== null && (
+        <label className="flex min-h-11 items-center gap-3">
+          <input
+            type="checkbox"
+            checked={agreed}
+            onChange={(event) => setAccepted(event.target.checked ? impact : null)}
+            className="size-5 shrink-0 accent-ink"
+          />
+          {`I accept a price impact of up to ${agreed ? accepted : impact}%.`}
+        </label>
+      )}
       {/* Side by side: when a line above pushes them down, Confirm never lands where Back was. */}
       <div className="flex gap-3">
         <Button variant="secondary" onClick={onBack}>
           Back
         </Button>
-        {quote !== null && <ConfirmButton quote={quote} onConfirm={onConfirm} />}
+        {quote !== null && <ConfirmButton quote={quote} disabled={!agreed} onConfirm={onConfirm} />}
       </div>
     </div>
   );
@@ -82,7 +101,15 @@ function Costs({ quote, token }: { quote: Quote; token: TradeToken }) {
   );
 }
 
-function ConfirmButton({ quote, onConfirm }: { quote: Quote; onConfirm: (quote: Quote) => void }) {
+function ConfirmButton({
+  quote,
+  disabled,
+  onConfirm,
+}: {
+  quote: Quote;
+  disabled: boolean;
+  onConfirm: (quote: Quote) => void;
+}) {
   // Which price has been on the screen since when.
   const shown = useRef({ id: "", at: 0 });
   useEffect(() => {
@@ -91,6 +118,7 @@ function ConfirmButton({ quote, onConfirm }: { quote: Quote; onConfirm: (quote: 
   return (
     <Button
       variant={quote.side}
+      disabled={disabled}
       className="flex-1"
       onClick={() => {
         const { id, at } = shown.current;

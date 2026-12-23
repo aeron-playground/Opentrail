@@ -3,6 +3,8 @@ import { SOL_FEE_RESERVE_LAMPORTS, SOL_LOW_LAMPORTS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import {
   amountText,
+  impactCost,
+  impactPercent,
   localDecimalSign,
   parseAmount,
   priceOf,
@@ -224,5 +226,38 @@ describe("what a quote means", () => {
 
   test("has no price when it gives nothing", () => {
     expect(priceOf({ ...buy, expectedOutRaw: "0" }, 6)).toBeNull();
+  });
+});
+
+describe("what a price impact costs", () => {
+  const cost = (side: "buy" | "sell", inRaw: string, outRaw: string, priceImpactBps: number) =>
+    impactCost({ side, inAmountRaw: inRaw, expectedOutRaw: outRaw, priceImpactBps });
+
+  test.each<[string, bigint | null, bigint | null]>([
+    ["a buy: its share of what goes in", cost("buy", "500000000", "1", 720), 36_000_000n],
+    // $464 is what is left after 7.2% of $500.
+    [
+      "a sell: what is missing from what comes out",
+      cost("sell", "1", "464000000", 720),
+      36_000_000n,
+    ],
+    ["a buy is rounded up", cost("buy", "1000001", "1", 1), 101n],
+    ["a sell is rounded up", cost("sell", "1", "1", 500), 1n],
+    ["no impact costs nothing", cost("buy", "500000000", "1", 0), 0n],
+    ["just under all of it", cost("sell", "1", "1", 9_999), 9_999n],
+    ["all of it can't be told", cost("buy", "500000000", "1", 10_000), null],
+    ["more than all of it can't either", cost("sell", "1", "1", 12_000), null],
+  ])("%s", (_, told, expected) => {
+    expect(told).toBe(expected);
+  });
+
+  test.each([
+    [500, 5],
+    [501, 6],
+    [720, 8],
+    [800, 8],
+    [801, 9],
+  ])("%i basis points are accepted as up to %i percent", (bps, percent) => {
+    expect(impactPercent(bps)).toBe(percent);
   });
 });

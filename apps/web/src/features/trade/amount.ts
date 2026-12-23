@@ -130,3 +130,25 @@ export function priceOf(quote: QuoteAmounts, tokenDecimals: number): string | nu
   }
   return ratioToDecimal(usdc * pow10(tokenDecimals), token * pow10(USDC.decimals), 12);
 }
+
+/** What the price impact costs, in micro-USDC, rounded up; null when it takes everything. */
+export function impactCost(
+  quote: Pick<Quote, "side" | "inAmountRaw" | "expectedOutRaw" | "priceImpactBps">,
+): bigint | null {
+  const impact = BigInt(quote.priceImpactBps);
+  if (impact >= ALL_BPS) {
+    return null;
+  }
+  return quote.side === "buy"
+    ? ceilDiv(BigInt(quote.inAmountRaw) * impact, ALL_BPS)
+    : // What comes out has already lost the impact.
+      ceilDiv(BigInt(quote.expectedOutRaw) * impact, ALL_BPS - impact);
+}
+
+const ALL_BPS = 10_000n;
+const ceilDiv = (value: bigint, by: bigint) => (value + by - 1n) / by;
+
+/** The impact as the person accepts it: a whole percent, rounded up. */
+export function impactPercent(bps: number): number {
+  return Math.ceil(bps / 100);
+}
