@@ -456,6 +456,7 @@ describe("a trade that moves the price a lot", () => {
 
   test("says so when a tick doesn't count any more, also to a screen reader", async () => {
     const { market } = await reviewing(720);
+    expect(screen.queryByText(TICK_AGAIN)).toBeNull();
     fireEvent.click(tick() as HTMLElement);
     expect(screen.queryByText(TICK_AGAIN)).toBeNull();
     market.bps = 900;
