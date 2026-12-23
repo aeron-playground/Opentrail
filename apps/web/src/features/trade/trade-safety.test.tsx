@@ -348,6 +348,23 @@ describe("a trade that moves the price a lot", () => {
     expect(canConfirm()).toBe(true);
   });
 
+  test("exactly 5% needs it too", async () => {
+    await reviewing(500);
+    expect(
+      screen.getByText(/moves the price by 5%\. That costs you about \$5\.00\./),
+    ).toBeDefined();
+    expect(tickLabel()).toBe("I accept a price impact of up to 5%.");
+    expect(canConfirm()).toBe(false);
+  });
+
+  test("its price can still be shown after a long wait", async () => {
+    await moving(720);
+    await pass(65_000, 1_000);
+    click("Show the price");
+    await pass(200);
+    expect(screen.getByText(/moves the price by 7\.2%/)).toBeDefined();
+  });
+
   test("Back and a new review ask again", async () => {
     await reviewing(720);
     fireEvent.click(tick() as HTMLElement);
