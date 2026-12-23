@@ -89,6 +89,8 @@ beforeEach(async () => {
     { ...token, mint: UNLISTED, symbol: "UNL", isListed: false, safetyLevel: "ok" },
     { ...token, mint: RISKY, symbol: "RSK", isListed: true, safetyLevel: "high_risk" },
     { ...token, mint: CAUTIOUS, symbol: "CTN", isListed: true, safetyLevel: "caution" },
+    // In our table like in the real one, off the list.
+    { ...token, mint: USDC.mint, symbol: "USDC", isListed: false, safetyLevel: "ok" },
   ]);
 
   solana = createFakeSolana();
@@ -310,7 +312,7 @@ describe("quote: selling a token off the list", () => {
   const sell = (amountRaw: bigint) =>
     service().quote(request({ side: "sell", mint: UNLISTED, amountRaw }));
   const routeGives = (expectedOutRaw: bigint) =>
-    swaps.respond((r) => fakeRoute(r, { expectedOutRaw, minOutRaw: expectedOutRaw }));
+    swaps.respond((r) => fakeRoute(r, { expectedOutRaw, minOutRaw: expectedOutRaw - 5_000n }));
 
   test.each([
     ["makes it look like $0.00005", "0.000001"],
