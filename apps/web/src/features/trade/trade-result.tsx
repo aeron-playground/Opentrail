@@ -150,7 +150,7 @@ function notSent({ why, error }: NotSent): Result {
     case "signing":
       return {
         look,
-        words: "Your wallet didn't sign, so nothing was sent.",
+        words: "Your trade wasn't signed, so nothing was sent.",
         actions: ["again"],
       };
     case "price_expired":
@@ -192,6 +192,9 @@ function Numbers({ running: { quote, token, progress } }: { running: RunningTrad
         <Row label={`Platform fee (${formatBps(quote.feeBps)})`}>
           {costInUsd(BigInt(quote.feeUsdcMicro))}
         </Row>
+      )}
+      {quote.providerFeeBps > 0 && (
+        <Row label="Swap provider's fee">{formatBps(quote.providerFeeBps)}</Row>
       )}
       <Row label="Network fee, at most">
         {costInSol(BigInt(quote.networkFeeLamports), solPrice)}

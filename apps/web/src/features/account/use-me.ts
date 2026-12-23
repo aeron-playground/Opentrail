@@ -1,6 +1,6 @@
 import type { components } from "@repo/api-client";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { isApiError, unwrap } from "../../lib/api";
+import { type ApiClient, isApiError, unwrap } from "../../lib/api";
 import { useApi } from "../../lib/api-context";
 import { useAuth } from "../auth/auth-context";
 
@@ -13,13 +13,17 @@ export const ME_QUERY_KEY = ["me"] as const;
 const WALLET_WAIT_TRIES = 30;
 const WALLET_WAIT_MS = 1000;
 
+export const meQuery = (api: ApiClient) => ({
+  queryKey: ME_QUERY_KEY,
+  queryFn: async () => unwrap(await api.GET("/v1/me")),
+});
+
 // The signed-in person's account. The first call creates it.
 export function useMe(): UseQueryResult<Me> {
   const api = useApi();
   const { status } = useAuth();
   return useQuery({
-    queryKey: ME_QUERY_KEY,
-    queryFn: async () => unwrap(await api.GET("/v1/me")),
+    ...meQuery(api),
     enabled: status === "signed-in",
     retry: (failures, error) =>
       isApiError(error, "WALLET_NOT_READY") ? failures < WALLET_WAIT_TRIES : failures < 1,

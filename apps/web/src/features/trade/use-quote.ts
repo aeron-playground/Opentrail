@@ -5,6 +5,7 @@ import { useApi } from "../../lib/api-context";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { useAuth } from "../auth/auth-context";
 import type { Quote, Side } from "./amount";
+import { QUOTE_QUERY_KEY } from "./query-keys";
 import { useAsked } from "./use-asked";
 
 export const QUOTE_TIMING = {
@@ -44,7 +45,7 @@ export function useQuote({
   const settled = useDebouncedValue(trade, QUOTE_TIMING.settleMs) === trade;
 
   const query = useQuery({
-    queryKey: ["quote", trade],
+    queryKey: [...QUOTE_QUERY_KEY, trade],
     queryFn: async () =>
       unwrap(
         await api.POST("/v1/swaps/quote", {

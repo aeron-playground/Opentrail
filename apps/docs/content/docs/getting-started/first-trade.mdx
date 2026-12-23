@@ -24,6 +24,7 @@ Nothing is bought before you press Confirm.
 | You get about | What you get at the price right now. |
 | At least | The least you can get. Below this, the trade fails. |
 | Platform fee | What %APP_NAME% takes. It's already part of the numbers above. |
+| Swap provider's fee | Only there when the service that finds the best price takes one. |
 | Network fee, at most | What Solana can take, paid in SOL. |
 | New token accounts | A one-time cost, paid in SOL. See [Network fees](../how-it-works/network-fees.mdx). |
 
@@ -33,7 +34,8 @@ pauses. Press **Refresh price** to go on.
 ## After you confirm
 
 Your wallet signs the trade, %APP_NAME% sends it, and Solana confirms it. That usually takes a few
-seconds. You don't have to wait on the page: the trade goes on either way.
+seconds. Once the page says **Waiting for Solana to confirm**, you don't have to wait there: the
+trade goes on either way.
 
 The receipt says **about** what you got, because the price can move a little until the last moment.
 **View on explorer** opens the trade on Solscan, a public site, with the exact amounts.
@@ -43,11 +45,12 @@ You can make one trade at a time. The next one can start as soon as this one is 
 ## Sell a token
 
 Open the token, press **Sell**, and choose how much of it to sell. The rest is the same: review,
-then confirm. If you sell SOL, a little of it stays in your wallet for network fees.
+then confirm. If you sell SOL, a little of it stays in your wallet. See
+[how much SOL to keep](../how-it-works/network-fees.mdx#how-much-sol-to-keep).
 
 ## If a trade doesn't go through
 
-The page always says what happened, and what it cost.
+The page says what happened, and what you can do next.
 
 - **The price moved more than your slippage limit.** Slippage is how much worse the price may get
   before the trade stops. Try again with the new price, or change the limit under **Details**.

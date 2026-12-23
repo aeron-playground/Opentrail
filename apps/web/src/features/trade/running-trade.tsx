@@ -4,11 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { unwrap } from "../../lib/api";
 import { useApi } from "../../lib/api-context";
-import { useMe } from "../account/use-me";
+import { meQuery, useMe } from "../account/use-me";
 import { useAuth } from "../auth/auth-context";
 import { BALANCES_QUERY_KEY } from "../wallet/query-keys";
 import type { Quote } from "./amount";
-import { TRADE_STATUS_QUERY_KEY } from "./query-keys";
+import { QUOTE_QUERY_KEY, TRADE_STATUS_QUERY_KEY } from "./query-keys";
 import {
   type NotSent,
   type SendStep,
@@ -114,6 +114,8 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
       return;
     }
     busy.current = true;
+    // A price works once. One that's being refreshed isn't dropped by itself.
+    queryClient.removeQueries({ queryKey: QUOTE_QUERY_KEY });
     const controller = new AbortController();
     stop.current = controller;
     const { signal } = controller;
@@ -125,10 +127,10 @@ export function RunningTradeProvider({ children }: { children: ReactNode }) {
     void sendTrade({
       quote,
       sign: async (transaction) => {
-        if (address === undefined) {
-          throw new Error("The account isn't loaded.");
-        }
-        return auth.signTransaction(transaction, address);
+        // Loading the account can have failed when the page opened.
+        const signer = address ?? (await queryClient.fetchQuery(meQuery(api))).walletAddress;
+        signal.throwIfAborted();
+        return auth.signTransaction(transaction, signer);
       },
       api,
       onStep: show,

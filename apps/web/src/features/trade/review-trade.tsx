@@ -1,14 +1,14 @@
 import { formatBps } from "@repo/format";
 import { type RefCallback, useEffect, useRef } from "react";
 import { Button } from "../../components/ui/button";
-import type { Quote, Side } from "./amount";
+import type { Quote } from "./amount";
 import { Row } from "./row";
 import { TradeCautions, TradeMessage } from "./trade-message";
 import { costInSol, costInUsd, tradeWords } from "./trade-words";
 import { useSolPrice } from "./use-sol-price";
 import type { Trade, TradeToken } from "./use-trade";
 
-/** Confirm ignores presses this soon: they were meant for what was there before. */
+/** Confirm ignores presses this soon after a change: they were meant for what was there before. */
 const SETTLE_MS = 500;
 
 /** The last look before a trade: what goes out, what comes in, and every cost. */
@@ -47,7 +47,7 @@ export function ReviewTrade({
         <Button variant="secondary" onClick={onBack}>
           Back
         </Button>
-        {quote !== null && <ConfirmButton side={side} onConfirm={() => onConfirm(quote)} />}
+        {quote !== null && <ConfirmButton quote={quote} onConfirm={onConfirm} />}
       </div>
     </div>
   );
@@ -68,6 +68,9 @@ function Costs({ quote, token }: { quote: Quote; token: TradeToken }) {
           {costInUsd(BigInt(quote.feeUsdcMicro))}
         </Row>
       )}
+      {quote.providerFeeBps > 0 && (
+        <Row label="Swap provider's fee">{formatBps(quote.providerFeeBps)}</Row>
+      )}
       <Row label="Network fee, at most">
         {costInSol(BigInt(quote.networkFeeLamports), solPrice)}
       </Row>
@@ -79,22 +82,24 @@ function Costs({ quote, token }: { quote: Quote; token: TradeToken }) {
   );
 }
 
-function ConfirmButton({ side, onConfirm }: { side: Side; onConfirm: () => void }) {
-  const shownAt = useRef(Number.POSITIVE_INFINITY);
+function ConfirmButton({ quote, onConfirm }: { quote: Quote; onConfirm: (quote: Quote) => void }) {
+  // Which price has been on the screen since when.
+  const shown = useRef({ id: "", at: 0 });
   useEffect(() => {
-    shownAt.current = performance.now();
-  }, []);
+    shown.current = { id: quote.id, at: performance.now() };
+  }, [quote.id]);
   return (
     <Button
-      variant={side}
+      variant={quote.side}
       className="flex-1"
       onClick={() => {
-        if (performance.now() - shownAt.current >= SETTLE_MS) {
-          onConfirm();
+        const { id, at } = shown.current;
+        if (id === quote.id && performance.now() - at >= SETTLE_MS) {
+          onConfirm(quote);
         }
       }}
     >
-      {`Confirm ${side}`}
+      {`Confirm ${quote.side}`}
     </Button>
   );
 }

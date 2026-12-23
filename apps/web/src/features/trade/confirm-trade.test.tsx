@@ -46,10 +46,10 @@ const rows = () =>
   );
 
 /** Every price has its own transaction, so a test can tell which one was signed. */
-async function tokenPage({ width = 1280, signedIn = true } = {}) {
+async function tokenPage({ width = 1280, signedIn = true, meFails = false } = {}) {
   setScreenWidth(width);
   const auth = createFakeAuth({ status: signedIn ? "signed-in" : "signed-out" });
-  const api = createFakeApi({ balances: FUNDED });
+  const api = createFakeApi({ balances: FUNDED, meFails });
   api.setQuotes((request) =>
     Response.json(fakeQuote(request, { transaction: `price-${api.quoteRequests.length}` })),
   );
@@ -59,7 +59,10 @@ async function tokenPage({ width = 1280, signedIn = true } = {}) {
 }
 
 /** On the review, past the moment in which Confirm ignores presses. */
-async function review(side: "buy" | "sell" = "buy", options: { width?: number } = {}) {
+async function review(
+  side: "buy" | "sell" = "buy",
+  options: { width?: number; meFails?: boolean } = {},
+) {
   const page = await tokenPage(options);
   if (options.width !== undefined && options.width < 1024) {
     click(side === "buy" ? "Buy" : "Sell");
@@ -211,6 +214,35 @@ describe("the review", () => {
     expect(auth.calls.signed).toEqual([]);
   });
 
+  test("a press right after the numbers changed doesn't confirm", async () => {
+    const { api, auth } = await review();
+    api.setQuotes((request) => Response.json(fakeQuote(request, { expectedOutRaw: "90000000" })));
+    while (rows()["You get about"] !== "90 JUP") {
+      await pass(50);
+    }
+    click("Confirm buy");
+    await pass(600);
+    expect(auth.calls.signed).toEqual([]);
+    click("Confirm buy");
+    await pass(0);
+    expect(auth.calls.signed).toHaveLength(1);
+  });
+
+  test("the swap provider's own fee is a cost too", async () => {
+    const { api } = await tokenPage();
+    api.setQuotes((request) => Response.json(fakeQuote(request, { providerFeeBps: 20 })));
+    type("100");
+    await pass(1_000);
+    click("Review buy");
+    expect(rows()["Swap provider's fee"]).toBe("0.2%");
+    await pass(600);
+    click("Confirm buy");
+    await pass(0);
+    api.setTrade({ status: "confirmed" });
+    await pass(2_000);
+    expect(rows()["Swap provider's fee"]).toBe("0.2%");
+  });
+
   test("the warnings come along", async () => {
     const { api } = await tokenPage();
     api.setQuotes((request) => Response.json(fakeQuote(request, { priceImpactBps: 240 })));
@@ -241,6 +273,11 @@ describe("the review", () => {
     auth.setState({ status: "signed-out" });
     await pass(0);
     expect(button("Sign in to buy")).toBeDefined();
+    noButton("Confirm buy");
+    // The next person here may be someone else.
+    auth.setState({ status: "signed-in" });
+    await pass(1_000);
+    expect(button("Review buy")).toBeDefined();
     noButton("Confirm buy");
   });
 });
@@ -385,7 +422,7 @@ describe("the receipt", () => {
   test("closing the sheet is the same as Done", async () => {
     const { api } = await confirmed("buy", { width: 390 });
     api.setTrade({ status: "confirmed" });
-    await pass(2_000);
+    await pass(4_000);
     click("Close");
     click("Buy");
     await pass(200);
@@ -438,12 +475,28 @@ describe("when it doesn't work", () => {
     expect(shown.map((action) => action.textContent).sort()).toEqual([...actions].sort());
   });
 
+  test("an account that didn't load is loaded at the press", async () => {
+    const { api, auth } = await review("buy", { meFails: true });
+    click("Confirm buy");
+    await pass(3_000);
+    expect(heading("Your trade wasn't signed, so nothing was sent.")).toBeDefined();
+    api.setMeFail(false);
+    click("Try again");
+    await pass(1_000);
+    click("Review buy");
+    await pass(600);
+    click("Confirm buy");
+    await pass(0);
+    expect(auth.calls.signed).toHaveLength(1);
+    expect(heading("Waiting for Solana to confirm…")).toBeDefined();
+  });
+
   test("the wallet didn't sign", async () => {
     const { auth } = await review();
     auth.setSign(() => Promise.reject(new Error("fake: refused")));
     click("Confirm buy");
     await pass(0);
-    expect(heading("Your wallet didn't sign, so nothing was sent.")).toBeDefined();
+    expect(heading("Your trade wasn't signed, so nothing was sent.")).toBeDefined();
     expect(button("Try again")).toBeDefined();
   });
 
@@ -500,6 +553,28 @@ describe("when it doesn't work", () => {
     expect(new Set(api.submits.map((submit) => submit.id)).size).toBe(2);
   });
 
+  test("a used price is gone, even when the next one was loading at the press", async () => {
+    const { api, auth } = await review();
+    api.setQuotes(() => new Promise<Response>(() => {}));
+    while (api.quoteRequests.length === 1) {
+      await pass(50);
+    }
+    click("Confirm buy");
+    await pass(0);
+    api.setTrade({ status: "expired", message: SWAP_EXPIRED_MESSAGE });
+    await pass(2_000);
+    api.setQuotes((request) => Response.json(fakeQuote(request, { transaction: "newest" })));
+    click("Try again");
+    expect((button("Review buy") as HTMLButtonElement).disabled).toBe(true);
+    await pass(1_000);
+    api.setTrade({ status: "built", message: null });
+    click("Review buy");
+    await pass(600);
+    click("Confirm buy");
+    await pass(0);
+    expect(auth.calls.signed.map((signed) => signed.transaction)).toEqual(["price-1", "newest"]);
+  });
+
   test("Try again after a long wait still gets a price", async () => {
     const { api } = await confirmed();
     await pass(70_000, 500);
@@ -521,10 +596,26 @@ describe("when it doesn't work", () => {
     expect(amount().value).toBe("100");
   });
 
+  test("closing the sheet in the moment it ends doesn't lose what happened", async () => {
+    const { api } = await confirmed("buy", { width: 390 });
+    api.setTrade({ status: "expired", message: SWAP_EXPIRED_MESSAGE });
+    while (screen.queryByRole("heading", { name: SWAP_EXPIRED_MESSAGE }) === null) {
+      await pass(50);
+    }
+    click("Close");
+    await pass(5_000);
+    click("Buy");
+    expect(heading(SWAP_EXPIRED_MESSAGE)).toBeDefined();
+    await pass(1_100);
+    click("Close");
+    click("Buy");
+    expect(amount().value).toBe("100");
+  });
+
   test("closing the sheet puts it away, and keeps the amount", async () => {
     const { api } = await confirmed("buy", { width: 390 });
     api.setTrade({ status: "expired", message: SWAP_EXPIRED_MESSAGE });
-    await pass(2_000);
+    await pass(4_000);
     click("Close");
     click("Buy");
     await pass(200);

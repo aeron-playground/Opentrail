@@ -1,2 +1,3 @@
-// In a file of its own, so live updates can name it without loading the trade screens.
+// In a file of their own, so other parts can name them without loading the trade screens.
 export const TRADE_STATUS_QUERY_KEY = ["trade-status"] as const;
+export const QUOTE_QUERY_KEY = ["quote"] as const;

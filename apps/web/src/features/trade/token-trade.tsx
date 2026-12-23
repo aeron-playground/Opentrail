@@ -15,6 +15,9 @@ import { useTrade } from "./use-trade";
 // The same width as Tailwind's lg, where the page gets its second column.
 const WIDE = "(min-width: 1024px)";
 
+/** Less time on the screen than this, and a result may not have been read. */
+const READ_MS = 1_000;
+
 const isTradable = (token: TokenDetail) =>
   token.isListed && token.safety.level !== "high_risk" && token.mint !== USDC.mint;
 
@@ -43,8 +46,11 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
   const trade = useTrade(token, (wide || sheetOpen) && running === null);
   const title = `Trade ${token.symbol}`;
 
-  const view =
-    running !== null ? "result" : reviewing && trade.balance !== "signed-out" ? "review" : "form";
+  // After signing out, the next person here may be someone else.
+  if (reviewing && trade.balance === "signed-out") {
+    setReviewing(false);
+  }
+  const view = running !== null ? "result" : reviewing ? "review" : "form";
   // The keyboard's place goes along to the next view, but isn't taken when the page opens.
   const place = useRef<HTMLElement | null>(null);
   const setPlace = (element: HTMLElement | null) => {
@@ -57,6 +63,14 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
       place.current?.focus();
     }
   }, [view]);
+
+  const resultShown = running !== null && !open && (wide || sheetOpen);
+  const resultShownAt = useRef(0);
+  useEffect(() => {
+    if (resultShown) {
+      resultShownAt.current = performance.now();
+    }
+  }, [resultShown]);
 
   function backToForm({ keepAmount }: { keepAmount: boolean }) {
     clear();
@@ -118,8 +132,8 @@ function OpenTrade({ token, wide }: { token: TokenDetail; wide: boolean }) {
 
   function closeSheet() {
     setSheetOpen(false);
-    // A result that was seen is put away. A trade that still runs stays.
-    if (running !== null && !open) {
+    // A result that was read is put away. One that just came stays, like a trade that still runs.
+    if (running !== null && resultShown && performance.now() - resultShownAt.current >= READ_MS) {
       backToForm({ keepAmount: running.progress.step !== "confirmed" });
     }
   }
