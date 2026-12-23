@@ -160,6 +160,8 @@ export type FakeApi = {
   /** Where the trade stands from now on, for GET /v1/swaps/{id}. */
   setTrade: (changes: Partial<SwapStatus>) => void;
   setTradeFail: (fail: boolean) => void;
+  /** Whether GET /v1/me fails from now on. */
+  setMeFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens fails from now on. */
   setTokensFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens/{mint} and its candles fail from now on. */
@@ -191,7 +193,7 @@ type FakeApiOptions = {
 export function createFakeApi({
   me: initialMe = FAKE_ME,
   walletNotReadyTimes = 0,
-  meFails = false,
+  meFails: initialMeFails = false,
   taken = [],
   suggestions = ["brave_heron_07", "keen_lynx_11"],
   suggestFails = false,
@@ -205,6 +207,7 @@ export function createFakeApi({
 }: FakeApiOptions = {}): FakeApi {
   let tokensFail = initialTokensFail;
   let tokenFail = initialTokenFail;
+  let meFails = initialMeFails;
   let balancesFail = initialBalancesFail;
   let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
   let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
@@ -299,6 +302,9 @@ export function createFakeApi({
     },
     setTokenFail: (fail) => {
       tokenFail = fail;
+    },
+    setMeFail: (fail) => {
+      meFails = fail;
     },
     fetch: async (request) => {
       requests.push(request);
