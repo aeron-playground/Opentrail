@@ -30,10 +30,15 @@ export const rows = () =>
   );
 
 /** Every price has its own transaction, so a test can tell which one was signed. */
-export async function tokenPage({ width = 1280, signedIn = true, meFails = false } = {}) {
+export async function tokenPage({
+  width = 1280,
+  signedIn = true,
+  meFails = false,
+  sol = FUNDED.sol,
+} = {}) {
   setScreenWidth(width);
   const auth = createFakeAuth({ status: signedIn ? "signed-in" : "signed-out" });
-  const api = createFakeApi({ balances: FUNDED, meFails });
+  const api = createFakeApi({ balances: { ...FUNDED, sol }, meFails });
   api.setQuotes((request) =>
     Response.json(fakeQuote(request, { transaction: `price-${api.quoteRequests.length}` })),
   );

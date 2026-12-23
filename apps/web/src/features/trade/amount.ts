@@ -3,7 +3,7 @@
 import type { components } from "@repo/api-client";
 import { ratioToDecimal, unitsToDecimal } from "@repo/format";
 import { pow10 } from "@repo/pnl";
-import { MIN_TRADE_MICRO_USDC, SOL_FEE_RESERVE_LAMPORTS } from "@repo/shared";
+import { MIN_TRADE_MICRO_USDC, SOL_FEE_RESERVE_LAMPORTS, SOL_LOW_LAMPORTS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 
 export type Side = "buy" | "sell";
@@ -41,7 +41,7 @@ export function amountText(raw: bigint, decimals: number, decimalSign: DecimalSi
   return unitsToDecimal(raw, decimals).replace(".", decimalSign);
 }
 
-/** The most this trade can use. Selling SOL keeps some back for network fees. */
+/** The most this trade can use. Selling SOL keeps enough back to trade again. */
 export function spendable(
   side: Side,
   mint: string,
@@ -53,7 +53,7 @@ export function spendable(
   if (mint !== SOL.mint) {
     return balances.token;
   }
-  return balances.sol > SOL_FEE_RESERVE_LAMPORTS ? balances.sol - SOL_FEE_RESERVE_LAMPORTS : 0n;
+  return balances.sol > SOL_LOW_LAMPORTS ? balances.sol - SOL_LOW_LAMPORTS : 0n;
 }
 
 export function shareOf(raw: bigint, percent: 25 | 50 | 100): bigint {
@@ -65,28 +65,47 @@ export function wholeCents(micro: bigint): bigint {
   return micro - (micro % CENT_MICRO);
 }
 
-export type AmountProblem = "too_small" | "not_enough" | "needs_sol";
+export type AmountProblem = "too_small" | "not_enough";
 
 /** What stops a trade before asking for a price. The API checks all of it again. */
 export function problemWith({
   side,
   amountRaw,
   spendableRaw,
-  solLamports,
 }: {
   side: Side;
   amountRaw: bigint;
   spendableRaw: bigint;
-  solLamports: bigint;
 }): AmountProblem | null {
   // What a sell is worth depends on the price, so only the API can tell if it's too small.
   if (side === "buy" && amountRaw < MIN_TRADE_MICRO_USDC) {
     return "too_small";
   }
-  if (amountRaw > spendableRaw) {
-    return "not_enough";
+  return amountRaw > spendableRaw ? "not_enough" : null;
+}
+
+/** What a trade means for the SOL that pays network fees. */
+export function solCaution({
+  quote,
+  solLamports,
+}: {
+  quote: Pick<
+    Quote,
+    "side" | "mint" | "inAmountRaw" | "networkFeeLamports" | "accountRentLamports"
+  >;
+  solLamports: bigint;
+}): "stops_next" | "low" | null {
+  const isSol = quote.mint === SOL.mint;
+  if (isSol && quote.side === "buy") {
+    return null;
   }
-  return solLamports < SOL_FEE_RESERVE_LAMPORTS ? "needs_sol" : null;
+  const sold = isSol ? BigInt(quote.inAmountRaw) : 0n;
+  const left =
+    solLamports - sold - BigInt(quote.networkFeeLamports) - BigInt(quote.accountRentLamports);
+  if (left < SOL_FEE_RESERVE_LAMPORTS) {
+    return "stops_next";
+  }
+  return solLamports < SOL_LOW_LAMPORTS ? "low" : null;
 }
 
 type QuoteAmounts = Pick<

@@ -1,6 +1,6 @@
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { formatTokenAmount, formatUsd } from "@repo/format";
-import { MICRO_USDC_PER_USD, SOL_FEE_RESERVE_LAMPORTS } from "@repo/shared";
+import { MICRO_USDC_PER_USD, SOL_LOW_LAMPORTS } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import { type RefCallback, useId, useState } from "react";
 import { Button } from "../../components/ui/button";
@@ -241,7 +241,7 @@ function Available({ token, trade }: { token: TradeToken; trade: Trade }) {
       </p>
       {side === "sell" && token.mint === SOL.mint && spendableRaw > 0n && (
         <p>
-          {`${formatTokenAmount(SOL_FEE_RESERVE_LAMPORTS, SOL.decimals, { symbol: SOL.symbol })} stays in your wallet for network fees.`}
+          {`${formatTokenAmount(SOL_LOW_LAMPORTS, SOL.decimals, { symbol: SOL.symbol })} stays in your wallet for network fees.`}
         </p>
       )}
       <div role="status">
