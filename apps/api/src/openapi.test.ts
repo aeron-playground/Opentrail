@@ -41,6 +41,7 @@ test("serves an OpenAPI 3.1 document with every route and the shared error shape
     "Health",
     "Me",
     "MeUpdate",
+    "Status",
     "SwapQuote",
     "SwapQuoteRequest",
     "SwapStatus",
