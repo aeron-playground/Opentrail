@@ -41,9 +41,9 @@ export type Trade = {
 };
 
 /** One trade being set up. It outlives the form, which moves when the screen turns. */
-export function useTrade(token: TradeToken, visible: boolean): Trade {
+export function useTrade(token: TradeToken, visible: boolean, firstSide: Side = "buy"): Trade {
   const { status } = useAuth();
-  const [side, setSide] = useState<Side>("buy");
+  const [side, setSide] = useState<Side>(firstSide);
   const [text, setText] = useState("");
   const [slippageBps, setSlippageBps] = useState<number>(SLIPPAGE_BPS.usual);
   const { inUse, touch: markInUse } = useInUse(QUOTE_TIMING.idleMs);

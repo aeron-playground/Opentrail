@@ -158,6 +158,9 @@ function quoteProblem(error: Error): string {
   if (isApiError(error, "PRICE_IMPACT_TOO_HIGH")) {
     return `${error.message} Try a smaller amount.`;
   }
+  if (isApiError(error, "FEATURE_DISABLED")) {
+    return "Trading is paused right now.";
+  }
   return error instanceof ApiError
     ? error.message
     : "We couldn't get a price. Check your connection and try again.";

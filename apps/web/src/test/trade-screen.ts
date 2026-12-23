@@ -8,6 +8,7 @@ import { setScreenWidth } from "./screen";
 await import("./fake-chart");
 
 const { createFakeApi, fakeQuote } = await import("./fake-api");
+type ApiOptions = NonNullable<Parameters<typeof createFakeApi>[0]>;
 const { createFakeAuth } = await import("./fake-auth");
 const { renderRoute } = await import("./render-route");
 
@@ -35,10 +36,22 @@ export async function tokenPage({
   signedIn = true,
   meFails = false,
   sol = FUNDED.sol,
-} = {}) {
+  jup = FUNDED.tokens[JUP] ?? 0n,
+  ...options
+}: {
+  width?: number;
+  signedIn?: boolean;
+  meFails?: boolean;
+  sol?: bigint;
+  jup?: bigint;
+} & Pick<ApiOptions, "details" | "tradingPaused" | "balancesFail"> = {}) {
   setScreenWidth(width);
   const auth = createFakeAuth({ status: signedIn ? "signed-in" : "signed-out" });
-  const api = createFakeApi({ balances: { ...FUNDED, sol }, meFails });
+  const api = createFakeApi({
+    balances: { ...FUNDED, sol, tokens: { [JUP]: jup } },
+    meFails,
+    ...options,
+  });
   api.setQuotes((request) =>
     Response.json(fakeQuote(request, { transaction: `price-${api.quoteRequests.length}` })),
   );
