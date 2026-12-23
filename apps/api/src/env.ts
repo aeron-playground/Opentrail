@@ -62,6 +62,10 @@ const apiEnvSchema = z
     FEE_WALLET_ADDRESS: unsetIfEmpty.pipe(
       z.string().refine(isSolanaAddress, { error: "must be a Solana address" }).optional(),
     ),
+    // Turns trading off in an emergency. Only "true" or "false", so a typo never looks like a pause.
+    TRADING_ENABLED: unsetIfEmpty
+      .pipe(z.enum(["true", "false"]).default("true"))
+      .transform((value) => value === "true"),
     // The most one trade may be worth, in whole dollars: $5,000 during the beta.
     MAX_TRADE_USD: wholeNumber("5000").transform(Number).pipe(z.number().min(1).max(1_000_000)),
     // The SOL a wallet must hold to trade, for network fees: 0.005 SOL.

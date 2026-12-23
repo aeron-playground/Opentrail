@@ -1,0 +1,38 @@
+---
+title: Pause trading
+description: How to stop new trades in an emergency, and how to turn trading on again.
+---
+
+One setting of the API stops all new trades. Use it when trades go wrong, or when you aren't sure:
+a pause costs little, and a bad trade can't be undone.
+
+## When to pause
+
+- Trades fail much more often than usual.
+- A price, a fee or an amount in the app is wrong.
+- The swap provider or Solana has serious problems.
+- You found a bug in how a trade is built or sent.
+
+## How to pause
+
+1. Set `TRADING_ENABLED=false` in the API's settings. Only `true` and `false` work: with any other word,
+   the API refuses to start and says why.
+2. Restart the API. Its first log line, "API started", says `"trading":"paused"`.
+3. Check it: `GET /v1/status` answers `{ "trading": { "enabled": false } }`.
+
+## What happens then
+
+- Nobody gets a new price: `POST /v1/swaps/quote` answers `FEATURE_DISABLED`.
+- A trade with a price from before the pause can still be sent. A price lives 20 seconds, so every
+  new trade has stopped by then.
+- A trade already on its way is followed to its end as usual. Solana decides about it, not the API.
+- Everything else goes on: balances, prices, charts and signing in.
+
+Nobody's tokens are at risk while trading is paused. They are in people's own wallets, and the API
+can't move them.
+
+## How to turn trading on again
+
+1. Set `TRADING_ENABLED=true`, or remove the line: on is the default.
+2. Restart the API and check `GET /v1/status`.
+3. Watch the first trades: they should end as confirmed.

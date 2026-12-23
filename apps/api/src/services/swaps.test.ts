@@ -30,6 +30,7 @@ const TOKEN_2022_PROGRAM = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 const ASSOCIATED_TOKEN_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM_PROGRAM = address("11111111111111111111111111111111");
 const LIMITS: TradeLimits = {
+  tradingEnabled: true,
   maxTradeUsd: 5_000,
   minSolForFeesLamports: 5_000_000n,
   maxPriorityFeeMicroLamports: 1_000_000n,
@@ -117,14 +118,14 @@ const priceReader: PriceReader = {
     }),
 };
 
-function service(fees: FeeSettings = FEES_OFF, now = () => NOW) {
+function service(fees: FeeSettings = FEES_OFF, now = () => NOW, limits = LIMITS) {
   return createSwapService({
     db: handle.db,
     solana,
     swaps,
     fees,
     prices: priceReader,
-    limits: LIMITS,
+    limits,
     now,
   });
 }
@@ -503,6 +504,16 @@ describe("quote: refusals", () => {
     expect(await refusal(service().quote(request(overrides())))).toBe(code);
     expect(await handle.db.select().from(swapIntents)).toEqual([]);
   });
+
+  test.each(["buy", "sell"] as const)(
+    "a %s while trading is paused is refused before anyone is asked for a price",
+    async (side) => {
+      const paused = service(FEES_OFF, undefined, { ...LIMITS, tradingEnabled: false });
+      expect(await refusal(paused.quote(request({ side })))).toBe("FEATURE_DISABLED");
+      expect(swaps.requests).toEqual([]);
+      expect(await handle.db.select().from(swapIntents)).toEqual([]);
+    },
+  );
 
   test("says how large a trade can be", async () => {
     const tooLarge = service().quote(request({ amountRaw: 5_000_000_001n }));
