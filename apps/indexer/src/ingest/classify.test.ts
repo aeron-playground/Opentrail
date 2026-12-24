@@ -525,6 +525,20 @@ describe("classify when we know what the amounts were worth", () => {
       expected: [transfer("out", "other", lamports(0.001)), buy(a(10), dollars(5))],
     },
     {
+      name: "a token without a known price sold with a tip: the tip isn't what was sold",
+      tx: moved([b(7), lamports(0.001)], [dollars(5)]),
+      expected: [transfer("out", "other", lamports(0.001)), sell(b(7), dollars(5))],
+    },
+    {
+      name: "two tokens for one can't be priced",
+      tx: moved([a(10), b(7)], [dollars(5)]),
+      expected: [
+        transfer("out", "other", a(10)),
+        transfer("out", "other", b(7)),
+        transfer("in", "other", dollars(5)),
+      ],
+    },
+    {
       name: "a bad trade that lost most of its value is still a trade",
       tx: moved([dollars(100)], [a(20)]),
       expected: [buy(a(20), dollars(100))],
