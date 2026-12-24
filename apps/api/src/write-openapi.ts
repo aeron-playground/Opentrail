@@ -9,6 +9,7 @@ import { renderOpenApi, SNAPSHOT_PATH } from "./openapi";
 const app = createApp({
   logger: createLogger("silent"),
   corsOrigins: [],
+  tradingEnabled: true,
   checkDatabase: async () => {},
   privy: { verifyAccessToken: async () => null },
   users: { getOrCreate: () => Promise.reject(new Error("Not available here")) },
@@ -25,6 +26,10 @@ const app = createApp({
     candles: () => Promise.reject(new Error("Not available here")),
   },
   swaps: { quote: () => Promise.reject(new Error("Not available here")) },
+  submits: {
+    submit: () => Promise.reject(new Error("Not available here")),
+    get: () => Promise.reject(new Error("Not available here")),
+  },
 });
 
 await Bun.write(SNAPSHOT_PATH, await renderOpenApi(app));

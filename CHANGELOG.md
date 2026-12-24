@@ -1,5 +1,101 @@
 # Changelog
 
+## [0.0.12](https://github.com/aeron-playground/Opentrail/compare/v0.0.11...v0.0.12) (2026-12-24)
+
+
+### Features
+
+* **db:** add the trades and positions tables ([#173](https://github.com/aeron-playground/Opentrail/issues/173)) ([90ee7cf](https://github.com/aeron-playground/Opentrail/commit/90ee7cf3452b6f07449b4b03dc4d0ca760dbef16))
+* **indexer:** read trades, withdrawals, fees and rent ([#174](https://github.com/aeron-playground/Opentrail/issues/174)) ([ef5a962](https://github.com/aeron-playground/Opentrail/commit/ef5a962917987069b513513c84c51ef7b2549d9b))
+* **indexer:** rebuild positions from the ledger ([#176](https://github.com/aeron-playground/Opentrail/issues/176)) ([f77cff4](https://github.com/aeron-playground/Opentrail/commit/f77cff44f74944112d16c39005e663450176b9e2))
+* **indexer:** save trades and work out positions ([#175](https://github.com/aeron-playground/Opentrail/issues/175)) ([cba3ac3](https://github.com/aeron-playground/Opentrail/commit/cba3ac39764d76468b0f6d233a7e4e811dc524c4))
+
+## [0.0.11](https://github.com/aeron-playground/Opentrail/compare/v0.0.10...v0.0.11) (2026-12-23)
+
+
+### Features
+
+* **api:** let holders sell a token that can't be bought ([#169](https://github.com/aeron-playground/Opentrail/issues/169)) ([74ee6a1](https://github.com/aeron-playground/Opentrail/commit/74ee6a19d94ae48b312f4d227da6945434da6228))
+* **api:** pause trading with one switch ([#168](https://github.com/aeron-playground/Opentrail/issues/168)) ([bc8bed1](https://github.com/aeron-playground/Opentrail/commit/bc8bed16831d5bda8567f8ff181db2bcc804b551))
+* **web:** ask for a second yes for a large price impact ([#171](https://github.com/aeron-playground/Opentrail/issues/171)) ([bad7046](https://github.com/aeron-playground/Opentrail/commit/bad70469438f6326cf6b42af679b81fe31e75458))
+* **web:** keep enough SOL for the next trade ([#164](https://github.com/aeron-playground/Opentrail/issues/164)) ([9f7fcb7](https://github.com/aeron-playground/Opentrail/commit/9f7fcb78714085c409666806d60e041d1de6c25c))
+* **web:** say when trading is paused, and let holders sell ([#170](https://github.com/aeron-playground/Opentrail/issues/170)) ([9f2e009](https://github.com/aeron-playground/Opentrail/commit/9f2e009ea8907c892dd47d82b15f2e8d3f3feda3))
+
+
+### Bug fixes
+
+* **api:** never take a trade whose price expired ([#165](https://github.com/aeron-playground/Opentrail/issues/165)) ([df7e952](https://github.com/aeron-playground/Opentrail/commit/df7e9529b0a073f9eef170e2fe7491c69c248b7a))
+
+## [0.0.10](https://github.com/aeron-playground/Opentrail/compare/v0.0.9...v0.0.10) (2026-12-23)
+
+
+### Features
+
+* **api:** add the token account cost to quotes ([#157](https://github.com/aeron-playground/Opentrail/issues/157)) ([c2151d4](https://github.com/aeron-playground/Opentrail/commit/c2151d49b2af643c8ad1d7348f41b73213d8a4ac))
+* **api:** say how large a trade can be ([#158](https://github.com/aeron-playground/Opentrail/issues/158)) ([70c92cd](https://github.com/aeron-playground/Opentrail/commit/70c92cd1f0c40b3c3afca5b96dcc1be80c9bbc67))
+* **web:** confirm a trade ([#161](https://github.com/aeron-playground/Opentrail/issues/161)) ([547e3e8](https://github.com/aeron-playground/Opentrail/commit/547e3e8858b56fae88689895bacc38a652a32370))
+* **web:** say on any page how a trade ended ([#162](https://github.com/aeron-playground/Opentrail/issues/162)) ([f760912](https://github.com/aeron-playground/Opentrail/commit/f760912d4eb888861496f3b9a596f9ed37753abd))
+* **web:** sign a trade and follow it ([#159](https://github.com/aeron-playground/Opentrail/issues/159)) ([702136b](https://github.com/aeron-playground/Opentrail/commit/702136bec833f2b54376f633d2c05aeb173eabf0))
+
+## [0.0.9](https://github.com/aeron-playground/Opentrail/compare/v0.0.8...v0.0.9) (2026-12-23)
+
+
+### Features
+
+* **api:** add a token to your balances ([#147](https://github.com/aeron-playground/Opentrail/issues/147)) ([d171d82](https://github.com/aeron-playground/Opentrail/commit/d171d82363c7d1e544db68e0c84b95a2edab6028))
+* **web:** add the trade panel ([#151](https://github.com/aeron-playground/Opentrail/issues/151)) ([a452763](https://github.com/aeron-playground/Opentrail/commit/a452763ff00368da6e0cc7d66a65782a9137d5f2))
+* **web:** work out trade amounts and prices ([#148](https://github.com/aeron-playground/Opentrail/issues/148)) ([e59378b](https://github.com/aeron-playground/Opentrail/commit/e59378bbe5f7f1af70dd6caee8496916bb7587c6))
+
+
+### Bug fixes
+
+* **api:** answer busy when a price would wait too long ([#146](https://github.com/aeron-playground/Opentrail/issues/146)) ([da870a3](https://github.com/aeron-playground/Opentrail/commit/da870a372fdc1e7bd8beb87130659a5df55b4a2c))
+* **deps:** patch the axios and es-toolkit advisories ([#155](https://github.com/aeron-playground/Opentrail/issues/155)) ([442fb0b](https://github.com/aeron-playground/Opentrail/commit/442fb0bd1b0200d562adfbe928bb46ecf1e88ea9))
+
+
+### Documentation
+
+* **docs:** record how trades were checked without money ([#150](https://github.com/aeron-playground/Opentrail/issues/150)) ([331993a](https://github.com/aeron-playground/Opentrail/commit/331993ab97ac8357e4a2d1c8620ad5c81ead9ce4))
+
+## [0.0.8](https://github.com/aeron-playground/Opentrail/compare/v0.0.7...v0.0.8) (2026-12-22)
+
+
+### Features
+
+* **api:** submit and follow a trade ([#143](https://github.com/aeron-playground/Opentrail/issues/143)) ([fc7505b](https://github.com/aeron-playground/Opentrail/commit/fc7505b1bf75820caea85eac95ad3743ab00fa4e))
+
+
+### Bug fixes
+
+* **api:** expire quotes before their transaction can ([#139](https://github.com/aeron-playground/Opentrail/issues/139)) ([dd997f8](https://github.com/aeron-playground/Opentrail/commit/dd997f8d620b9eebcd32e5e24e29414c9683159a))
+* **server:** keep keys out of error logs ([#141](https://github.com/aeron-playground/Opentrail/issues/141)) ([f325a81](https://github.com/aeron-playground/Opentrail/commit/f325a815100c1c0c76e0dfa659a37cd405ed18eb))
+
+## [0.0.7](https://github.com/aeron-playground/Opentrail/compare/v0.0.6...v0.0.7) (2026-12-22)
+
+
+### Features
+
+* **api:** add the groundwork for submitting trades ([#99](https://github.com/aeron-playground/Opentrail/issues/99)) ([9b9fed9](https://github.com/aeron-playground/Opentrail/commit/9b9fed901ca5638e7f87099ca1aeb43d076cce2c))
+* **api:** add the groundwork for swap quotes ([#94](https://github.com/aeron-playground/Opentrail/issues/94)) ([d40455e](https://github.com/aeron-playground/Opentrail/commit/d40455ed7296b226ae75e0f14e0c6b3bff0f9051))
+* **api:** add the platform fee settings and checks ([#92](https://github.com/aeron-playground/Opentrail/issues/92)) ([947ae85](https://github.com/aeron-playground/Opentrail/commit/947ae855121f77622f2edbd6d6079a0f883fa9f0))
+* **api:** end a live sign-in when its token expires ([#97](https://github.com/aeron-playground/Opentrail/issues/97)) ([29fbf12](https://github.com/aeron-playground/Opentrail/commit/29fbf12c1f792380a362c1592b21d9882fb58c7f))
+* **api:** get swap instructions from jupiter ([#90](https://github.com/aeron-playground/Opentrail/issues/90)) ([2e74027](https://github.com/aeron-playground/Opentrail/commit/2e740278fcff57677124524dd51f0a35962796a4))
+* **api:** quote a trade with post /v1/swaps/quote ([#95](https://github.com/aeron-playground/Opentrail/issues/95)) ([da9a142](https://github.com/aeron-playground/Opentrail/commit/da9a142ea90224c0f77942eae005b8b39510211e))
+* **solana:** build and check swap transactions ([#88](https://github.com/aeron-playground/Opentrail/issues/88)) ([17c5ab7](https://github.com/aeron-playground/Opentrail/commit/17c5ab79dd2435957b77804a3aa1f19fcd359293))
+
+
+### Bug fixes
+
+* **deps:** patch the next, sharp and source-map-js advisories ([#105](https://github.com/aeron-playground/Opentrail/issues/105)) ([587bf2f](https://github.com/aeron-playground/Opentrail/commit/587bf2fd11391a691d2b0636d922ec36079a0468))
+* **deps:** patch the vite, hono, undici and ws advisories ([#131](https://github.com/aeron-playground/Opentrail/issues/131)) ([21b6950](https://github.com/aeron-playground/Opentrail/commit/21b695056b05082e50fb6b5024dffa100d13ee0b))
+* **web:** close the live connection when a page is left ([#137](https://github.com/aeron-playground/Opentrail/issues/137)) ([ce6b03f](https://github.com/aeron-playground/Opentrail/commit/ce6b03fc8ed2d948b59ef38a79798a1af965dec4))
+* **web:** upgrade the privy web sdk to 3.53.1 ([#133](https://github.com/aeron-playground/Opentrail/issues/133)) ([b62f8fd](https://github.com/aeron-playground/Opentrail/commit/b62f8fd308383b1c56ff0a87b839f4a867dd89ff))
+
+
+### Documentation
+
+* **docs:** record how trades use jupiter's swap instructions ([#85](https://github.com/aeron-playground/Opentrail/issues/85)) ([e1c888c](https://github.com/aeron-playground/Opentrail/commit/e1c888ce30760dd8fc98d7bc33600c72de9a1807))
+
 ## [0.0.6](https://github.com/aeron-playground/Opentrail/compare/v0.0.5...v0.0.6) (2026-09-30)
 
 

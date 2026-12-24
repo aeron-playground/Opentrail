@@ -17,10 +17,12 @@ import { OPENAPI_CONFIG, OPENAPI_PATH } from "./openapi";
 import type { PrivyProvider } from "./providers/privy/types";
 import { healthRoutes } from "./routes/v1/health";
 import { meRoutes } from "./routes/v1/me";
+import { statusRoutes } from "./routes/v1/status";
 import { swapRoutes } from "./routes/v1/swaps";
 import { tokenRoutes } from "./routes/v1/tokens";
 import { usernameRoutes } from "./routes/v1/usernames";
 import type { BalanceService } from "./services/balances";
+import type { SwapSubmit } from "./services/swap-submit";
 import type { SwapService } from "./services/swaps";
 import type { TokenService } from "./services/tokens";
 import type { UsernameService } from "./services/usernames";
@@ -32,6 +34,8 @@ export type AppDeps = {
   logger: Logger;
   // Exact browser origins that may call the API, such as https://example.com.
   corsOrigins: string[];
+  // False while trading is paused. Only what GET /v1/status says; the swap service refuses quotes.
+  tradingEnabled: boolean;
   // Resolves when the database answers, rejects when it doesn't.
   checkDatabase: () => Promise<void>;
   // Checks the sign-in token on protected routes.
@@ -41,6 +45,7 @@ export type AppDeps = {
   balances: BalanceService;
   tokens: TokenService;
   swaps: SwapService;
+  submits: SwapSubmit;
 };
 
 export type App = ReturnType<typeof createApp>;
@@ -50,6 +55,7 @@ export type App = ReturnType<typeof createApp>;
 export function createApp({
   logger,
   corsOrigins,
+  tradingEnabled,
   checkDatabase,
   privy,
   users,
@@ -57,6 +63,7 @@ export function createApp({
   balances,
   tokens,
   swaps,
+  submits,
 }: AppDeps) {
   const app = createRouter();
 
@@ -85,10 +92,11 @@ export function createApp({
   );
 
   app.route("/v1", healthRoutes({ checkDatabase, logger }));
+  app.route("/v1", statusRoutes({ tradingEnabled }));
   app.route("/v1", meRoutes({ privy, users, usernames, balances }));
   app.route("/v1", usernameRoutes({ usernames }));
   app.route("/v1", tokenRoutes({ tokens }));
-  app.route("/v1", swapRoutes({ privy, users, swaps }));
+  app.route("/v1", swapRoutes({ privy, users, swaps, submits }));
 
   // Listed first: every error on every route uses this shape.
   app.openAPIRegistry.register("Error", ErrorBodySchema);

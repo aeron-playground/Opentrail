@@ -1,3 +1,4 @@
+import type { components } from "@repo/api-client";
 import { normalizeUsername, USERNAME_CHANGE_DAYS, usernameProblem } from "@repo/shared";
 import { SOL, USDC } from "@repo/solana";
 import type { Me } from "../features/account/use-me";
@@ -5,6 +6,8 @@ import { CHART_RANGES } from "../features/tokens/chart-ranges";
 import type { Candle } from "../features/tokens/use-candles";
 import type { TokenDetail } from "../features/tokens/use-token";
 import type { TokenListItem } from "../features/tokens/use-tokens";
+import type { Quote } from "../features/trade/amount";
+import type { SwapStatus } from "../features/trade/send-trade";
 import { FAKE_TOKEN } from "./fake-auth";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -94,14 +97,75 @@ function detailOf({ rank, sparkline7d: _, ...token }: TokenListItem): TokenDetai
   };
 }
 
+// Not a real signature: made up for these tests.
+export const FAKE_SIGNATURE = "FakeSignatureForTests";
+
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export type QuoteRequest = components["schemas"]["SwapQuoteRequest"];
+type QuoteAnswer = (request: QuoteRequest) => Response | Promise<Response>;
+type Submit = { id: string; transaction: string };
+/** `take` marks the trade as sent, as the real API does, and gives its usual answer. */
+type SubmitAnswer = (submit: Submit, take: () => Response) => Response | Promise<Response>;
+type FakeBalances = { usdc?: bigint; sol?: bigint; tokens?: Record<string, bigint> };
+
+// $100 buys 122.99 of a token with 6 decimals; other amounts give the same numbers.
+export function fakeQuote(
+  {
+    side,
+    mint,
+    amountRaw,
+    slippageBps = 50,
+  }: Pick<QuoteRequest, "side" | "mint" | "amountRaw"> & Partial<QuoteRequest>,
+  changes: Partial<Quote> = {},
+): Quote {
+  return {
+    id: crypto.randomUUID(),
+    side,
+    mint,
+    inputMint: side === "buy" ? USDC.mint : mint,
+    outputMint: side === "buy" ? mint : USDC.mint,
+    inAmountRaw: amountRaw,
+    expectedOutRaw: "122990000",
+    minOutRaw: "122370000",
+    feeBps: 10,
+    feeUsdcMicro: "100000",
+    slippageBps,
+    priceImpactBps: 3,
+    routeLabel: "Raydium CLMM",
+    providerFeeBps: 0,
+    networkFeeLamports: "58095",
+    accountRentLamports: "0",
+    transaction: "ZmFrZQ==",
+    expiresAt: new Date(Date.now() + 20_000).toISOString(),
+    ...changes,
+  };
+}
 
 export type FakeApi = {
   fetch: (request: Request) => Promise<Response>;
   requests: Request[];
   me: () => Me;
   /** What the wallet holds from now on, in raw units. */
-  setBalances: (balances: { usdc?: bigint; sol?: bigint }) => void;
+  setBalances: (balances: FakeBalances) => void;
+  setBalancesFail: (fail: boolean) => void;
+  /** How POST /v1/swaps/quote answers from now on. */
+  setQuotes: (answer: QuoteAnswer) => void;
+  /** What each price request asked for, oldest first. */
+  quoteRequests: QuoteRequest[];
+  /** Every signed trade that came in, oldest first. */
+  submits: Submit[];
+  /** How POST /v1/swaps/{id}/submit answers from now on. */
+  setSubmits: (answer: SubmitAnswer) => void;
+  /** Where the trade stands from now on, for GET /v1/swaps/{id}. */
+  setTrade: (changes: Partial<SwapStatus>) => void;
+  setTradeFail: (fail: boolean) => void;
+  /** Whether trading is paused from now on: GET /v1/status says so, and quotes are refused. */
+  setTradingPaused: (paused: boolean) => void;
+  /** Whether GET /v1/status fails from now on. */
+  setStatusFail: (fail: boolean) => void;
+  /** Whether GET /v1/me fails from now on. */
+  setMeFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens fails from now on. */
   setTokensFail: (fail: boolean) => void;
   /** Whether GET /v1/tokens/{mint} and its candles fail from now on. */
@@ -118,12 +182,14 @@ type FakeApiOptions = {
   // What Shuffle suggests, in order.
   suggestions?: string[];
   suggestFails?: boolean;
-  balances?: { usdc?: bigint; sol?: bigint };
+  balances?: FakeBalances;
   balancesFail?: boolean;
   tokens?: TokenListItem[];
   tokensFail?: boolean;
   // Changes to a token's page data, by mint.
   details?: Record<string, Partial<TokenDetail>>;
+  tradingPaused?: boolean;
+  statusFails?: boolean;
   // Candles by timeframe, instead of three across the range.
   candles?: Partial<Record<Timeframe, Candle[]>>;
   tokenFail?: boolean;
@@ -133,21 +199,33 @@ type FakeApiOptions = {
 export function createFakeApi({
   me: initialMe = FAKE_ME,
   walletNotReadyTimes = 0,
-  meFails = false,
+  meFails: initialMeFails = false,
   taken = [],
   suggestions = ["brave_heron_07", "keen_lynx_11"],
   suggestFails = false,
   balances: initialBalances = {},
-  balancesFail = false,
+  balancesFail: initialBalancesFail = false,
   tokens = FAKE_TOKENS,
   tokensFail: initialTokensFail = false,
   details = {},
+  tradingPaused: initialTradingPaused = false,
+  statusFails: initialStatusFails = false,
   candles = {},
   tokenFail: initialTokenFail = false,
 }: FakeApiOptions = {}): FakeApi {
   let tokensFail = initialTokensFail;
   let tokenFail = initialTokenFail;
-  let wallet = { usdc: 0n, sol: 0n, ...initialBalances };
+  let meFails = initialMeFails;
+  let tradingPaused = initialTradingPaused;
+  let statusFails = initialStatusFails;
+  let balancesFail = initialBalancesFail;
+  let wallet = { usdc: 0n, sol: 0n, tokens: {} as Record<string, bigint>, ...initialBalances };
+  let answerQuote: QuoteAnswer = (request) => Response.json(fakeQuote(request));
+  const quoteRequests: QuoteRequest[] = [];
+  let answerSubmit: SubmitAnswer = (_, take) => take();
+  const submits: Submit[] = [];
+  let trade = { status: "built", signature: null, reason: null, message: null } as SwapStatus;
+  let tradeFails = false;
   let me = initialMe;
   let notReady = walletNotReadyTimes;
   const nextSuggestions = [...suggestions];
@@ -208,9 +286,26 @@ export function createFakeApi({
 
   return {
     requests,
+    quoteRequests,
+    submits,
     me: () => me,
+    setSubmits: (answer) => {
+      answerSubmit = answer;
+    },
+    setTrade: (changes) => {
+      trade = { ...trade, ...changes };
+    },
+    setTradeFail: (fail) => {
+      tradeFails = fail;
+    },
+    setQuotes: (answer) => {
+      answerQuote = answer;
+    },
     setBalances: (next) => {
       wallet = { ...wallet, ...next };
+    },
+    setBalancesFail: (fail) => {
+      balancesFail = fail;
     },
     setTokensFail: (fail) => {
       tokensFail = fail;
@@ -218,9 +313,24 @@ export function createFakeApi({
     setTokenFail: (fail) => {
       tokenFail = fail;
     },
+    setTradingPaused: (paused) => {
+      tradingPaused = paused;
+    },
+    setStatusFail: (fail) => {
+      statusFails = fail;
+    },
+    setMeFail: (fail) => {
+      meFails = fail;
+    },
     fetch: async (request) => {
       requests.push(request);
-      const { pathname } = new URL(request.url);
+      const { pathname, searchParams } = new URL(request.url);
+
+      if (request.method === "GET" && pathname === "/v1/status") {
+        return statusFails
+          ? errorResponse(500, "INTERNAL")
+          : Response.json({ trading: { enabled: !tradingPaused } });
+      }
 
       const available = /^\/v1\/usernames\/([^/]+)\/available$/.exec(pathname);
       if (request.method === "GET" && available?.[1] !== undefined) {
@@ -255,7 +365,7 @@ export function createFakeApi({
         if (token[2] === undefined) {
           return Response.json({ ...detailOf(listed), ...details[mint] });
         }
-        const timeframe = new URL(request.url).searchParams.get("tf") as Timeframe;
+        const timeframe = searchParams.get("tf") as Timeframe;
         return Response.json({
           mint,
           timeframe,
@@ -270,12 +380,51 @@ export function createFakeApi({
         if (balancesFail) {
           return errorResponse(500, "INTERNAL");
         }
+        const mint = searchParams.get("mint");
+        const extra = tokens.find((token) => token.mint === mint && mint !== SOL.mint);
+        if (mint !== null && extra === undefined && mint !== SOL.mint && mint !== USDC.mint) {
+          return errorResponse(400, "TOKEN_NOT_SUPPORTED");
+        }
+        const held = [
+          { token: USDC, amountRaw: wallet.usdc },
+          { token: SOL, amountRaw: wallet.sol },
+          ...(extra === undefined
+            ? []
+            : [{ token: extra, amountRaw: wallet.tokens[extra.mint] ?? 0n }]),
+        ];
         return Response.json({
-          balances: [
-            { token: USDC, amountRaw: wallet.usdc.toString() },
-            { token: SOL, amountRaw: wallet.sol.toString() },
-          ],
+          balances: held.map(({ token, amountRaw }) => ({
+            token: { mint: token.mint, symbol: token.symbol, decimals: token.decimals },
+            amountRaw: amountRaw.toString(),
+          })),
           updatedAt: new Date().toISOString(),
+        });
+      }
+      if (request.method === "POST" && pathname === "/v1/swaps/quote") {
+        if (request.headers.get("authorization") !== `Bearer ${FAKE_TOKEN}`) {
+          return errorResponse(401, "UNAUTHORIZED");
+        }
+        const body = (await request.json()) as QuoteRequest;
+        quoteRequests.push(body);
+        return tradingPaused ? errorResponse(503, "FEATURE_DISABLED") : answerQuote(body);
+      }
+      const swap = /^\/v1\/swaps\/([^/]+)(\/submit)?$/.exec(pathname);
+      if (swap?.[1] !== undefined) {
+        if (request.headers.get("authorization") !== `Bearer ${FAKE_TOKEN}`) {
+          return errorResponse(401, "UNAUTHORIZED");
+        }
+        const id = swap[1];
+        if (swap[2] === undefined) {
+          return tradeFails ? errorResponse(500, "INTERNAL") : Response.json({ ...trade, id });
+        }
+        const { transaction } = (await request.json()) as { transaction: string };
+        const submit = { id, transaction };
+        submits.push(submit);
+        return answerSubmit(submit, () => {
+          if (trade.status === "built") {
+            trade = { ...trade, status: "submitted", signature: FAKE_SIGNATURE };
+          }
+          return Response.json({ ...trade, id });
         });
       }
       if (pathname !== "/v1/me") {
@@ -296,7 +445,7 @@ export function createFakeApi({
   };
 }
 
-function errorResponse(status: number, code: string): Response {
+export function errorResponse(status: number, code: string): Response {
   return Response.json(
     { error: { code, message: `Fake ${code}.`, requestId: "test-request" } },
     { status },

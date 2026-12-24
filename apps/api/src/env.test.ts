@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SOL_FEE_RESERVE_LAMPORTS } from "@repo/shared";
 import { readApiEnv } from "./env";
 
 const REQUIRED = {
@@ -17,9 +18,12 @@ describe("readApiEnv", () => {
       FEES_ENABLED: false,
       PLATFORM_FEE_BPS: 10,
       FEE_WALLET_ADDRESS: undefined,
+      TRADING_ENABLED: true,
       MAX_TRADE_USD: 5000,
-      MIN_SOL_FOR_FEES_LAMPORTS: 5_000_000n,
+      // The web app keeps the same amount back when someone sells all their SOL.
+      MIN_SOL_FOR_FEES_LAMPORTS: SOL_FEE_RESERVE_LAMPORTS,
       MAX_PRIORITY_FEE_MICROLAMPORTS: 1_000_000n,
+      SOLANA_SENDS_PER_SECOND: 1,
       PORT: 3001,
       LOG_LEVEL: "info",
     });
@@ -77,6 +81,21 @@ describe("readApiEnv", () => {
         expected: { FEES_ENABLED: false, FEE_WALLET_ADDRESS: undefined },
       },
       {
+        name: "trading paused",
+        env: { TRADING_ENABLED: "false" },
+        expected: { TRADING_ENABLED: false },
+      },
+      {
+        name: "trading on, said out loud",
+        env: { TRADING_ENABLED: "true" },
+        expected: { TRADING_ENABLED: true },
+      },
+      {
+        name: "a blank trading switch, as unset",
+        env: { TRADING_ENABLED: "" },
+        expected: { TRADING_ENABLED: true },
+      },
+      {
         name: "an empty Jupiter API key, as unset",
         env: { JUPITER_API_KEY: "" },
         expected: { JUPITER_API_KEY: undefined },
@@ -131,6 +150,8 @@ describe("readApiEnv", () => {
       name: "fees on with a blank fee wallet",
       env: { FEES_ENABLED: "true", FEE_WALLET_ADDRESS: "" },
     },
+    { name: "a trading switch of no", env: { TRADING_ENABLED: "no" } },
+    { name: "a trading switch in capitals", env: { TRADING_ENABLED: "FALSE" } },
     { name: "a fee switch of yes", env: { FEES_ENABLED: "yes" } },
     { name: "a fee switch of 1", env: { FEES_ENABLED: "1" } },
     { name: "a fee switch in capitals", env: { FEES_ENABLED: "TRUE" } },
@@ -144,6 +165,7 @@ describe("readApiEnv", () => {
     { name: "a blank maximum trade", env: { MAX_TRADE_USD: "" } },
     { name: "a negative SOL minimum", env: { MIN_SOL_FOR_FEES_LAMPORTS: "-1" } },
     { name: "a SOL minimum in SOL, not lamports", env: { MIN_SOL_FOR_FEES_LAMPORTS: "0.005" } },
+    { name: "no sends at all", env: { SOLANA_SENDS_PER_SECOND: "0" } },
     { name: "a blank priority fee cap", env: { MAX_PRIORITY_FEE_MICROLAMPORTS: "" } },
     {
       name: "a fee wallet that isn't a Solana address",

@@ -64,6 +64,13 @@
       "when": 1790875447904,
       "tag": "0008_create-swap-intents",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798131490575,
+      "tag": "0009_create-trades-and-positions",
+      "breakpoints": true
     }
   ]
 }

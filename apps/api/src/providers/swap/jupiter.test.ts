@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import type { RateLimit } from "@repo/server";
+import { createRateLimit, type RateLimit } from "@repo/server";
 import { USDC } from "@repo/solana";
 import { AccountRole, address, getBase64Encoder } from "@solana/kit";
 import { createJupiterSwaps } from "./jupiter";
@@ -212,6 +212,32 @@ describe("createJupiterSwaps", () => {
     const { fetch } = jupiter({ body: quote });
     const route = await createJupiterSwaps({ rateLimit, fetch }).getSwapInstructions(BUY);
     expect(route.providerFeeBps).toBe(20);
+  });
+
+  // Each price takes two calls, and Jupiter's free plan takes one call a second.
+  test("refuses a new price that would wait over 2 seconds, never one already started", async () => {
+    const { fetch, requests } = jupiter({ body: BUY_QUOTE });
+    let time = 0;
+    const clock = {
+      now: () => time,
+      sleep: async (ms: number) => {
+        // Long enough for the other prices to ask for their next call.
+        await Bun.sleep(5);
+        time += ms;
+      },
+    };
+    const swaps = createJupiterSwaps({ rateLimit: createRateLimit(1_000, clock), fetch });
+    const prices = await Promise.allSettled([1, 2, 3, 4].map(() => swaps.getSwapInstructions(BUY)));
+
+    expect(prices.map(({ status }) => status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+      "rejected",
+    ]);
+    const refused = prices[3] as PromiseRejectedResult;
+    expect((await failure(Promise.reject(refused.reason))).failure).toBe("unavailable");
+    expect(requests).toHaveLength(6);
   });
 
   test("says there's no route when Jupiter won't trade the token", async () => {

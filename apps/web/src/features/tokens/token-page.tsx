@@ -12,6 +12,7 @@ import { buttonVariants } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/cn";
 import { useLivePrices } from "../live/live-prices";
+import { TokenTrade } from "../trade/token-trade";
 import { CHART_RANGES, type ChartRange } from "./chart-ranges";
 import type { ChartDirection, ChartPoint } from "./price-chart";
 import { type Candle, useCandles } from "./use-candles";
@@ -74,6 +75,16 @@ export function TokenPage({ mint }: { mint: string }) {
 }
 
 function TokenView({ token }: { token: TokenDetail }) {
+  return (
+    // The trade panel sits beside the token from 1024 px, and in a bar and a sheet below that.
+    <div className="lg:flex lg:justify-center">
+      <TokenInfo token={token} />
+      <TokenTrade token={token} />
+    </div>
+  );
+}
+
+function TokenInfo({ token }: { token: TokenDetail }) {
   const [range, setRange] = useState<ChartRange>("1D");
   const candles = useCandles(token.mint, range);
   const items = candles.data ?? [];
@@ -82,7 +93,7 @@ function TokenView({ token }: { token: TokenDetail }) {
     change.percent === null ? "flat" : formatChangePercent(change.percent).direction;
 
   return (
-    <section className={FRAME}>
+    <section className={cn(FRAME, "lg:mx-0 lg:min-w-0")}>
       <header className="flex items-center gap-3">
         <TokenIcon symbol={token.symbol} logoUrl={token.logoUrl} className="size-12" />
         <div className="min-w-0 flex-1">

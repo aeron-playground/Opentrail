@@ -62,6 +62,10 @@ const apiEnvSchema = z
     FEE_WALLET_ADDRESS: unsetIfEmpty.pipe(
       z.string().refine(isSolanaAddress, { error: "must be a Solana address" }).optional(),
     ),
+    // Turns trading off in an emergency. Only "true" or "false", so a typo never looks like a pause.
+    TRADING_ENABLED: unsetIfEmpty
+      .pipe(z.enum(["true", "false"]).default("true"))
+      .transform((value) => value === "true"),
     // The most one trade may be worth, in whole dollars: $5,000 during the beta.
     MAX_TRADE_USD: wholeNumber("5000").transform(Number).pipe(z.number().min(1).max(1_000_000)),
     // The SOL a wallet must hold to trade, for network fees: 0.005 SOL.
@@ -69,6 +73,8 @@ const apiEnvSchema = z
     // The highest priority fee a trade offers, per compute unit. Busy pools ran up to 1,000,000 in
     // the P3 spike (ADR 0019), with rare spikes far above; at the cap a large swap pays ~0.0003 SOL.
     MAX_PRIORITY_FEE_MICROLAMPORTS: wholeNumber("1000000").transform(BigInt),
+    // How many transactions a second the Solana server's plan lets us send, all trades together.
+    SOLANA_SENDS_PER_SECOND: wholeNumber("1").transform(Number).pipe(z.number().min(1).max(1_000)),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
     LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
   })

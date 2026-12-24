@@ -9,7 +9,9 @@ import {
 } from "@solana/kit";
 import { z } from "zod";
 import type {
-  SignatureStatus,
+  LandedTransaction,
+  NewestBlock,
+  SignatureStatuses,
   Simulation,
   SolanaReader,
   SolanaSender,
@@ -70,6 +72,15 @@ const SignatureStatusSchema = z
   })
   .nullable();
 
+// The error must be there, even as null: without it, a failed trade would read as done.
+const LandedSchema = z
+  .object({
+    meta: z
+      .object({ err: z.unknown(), logMessages: z.array(z.string()).nullish() })
+      .refine((meta) => meta.err !== undefined, { error: "no err field" }),
+  })
+  .nullable();
+
 export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
   const rpc = rpcFor(options);
   return {
@@ -83,19 +94,41 @@ export function createSolanaSender(options: SolanaReaderOptions): SolanaSender {
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
     },
 
-    async getSignatureStatus(sig): Promise<SignatureStatus | null> {
-      const { value } = await rpc
-        // Recent transactions only: the sender follows a trade for about a minute and a half.
-        .getSignatureStatuses([signature(sig)], { searchTransactionHistory: false })
+    async getSignatureStatuses(signatures): Promise<SignatureStatuses> {
+      const { context, value } = await rpc
+        // Recent transactions only: a trade lands within about 30 seconds, or never.
+        .getSignatureStatuses(signatures.map(signature), { searchTransactionHistory: false })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
-      const status = SignatureStatusSchema.parse(value[0] ?? null);
-      return status && { confirmationStatus: status.confirmationStatus, error: status.err ?? null };
+      // One answer for each, or they can't be matched to the right trades.
+      const statuses = z.array(SignatureStatusSchema).length(signatures.length).parse(value);
+      return {
+        slot: context.slot,
+        statuses: statuses.map(
+          (status) =>
+            status && { confirmationStatus: status.confirmationStatus, error: status.err ?? null },
+        ),
+      };
     },
 
-    async getBlockHeight() {
-      return rpc
-        .getBlockHeight({ commitment: COMMITMENT })
+    async getNewestBlock(): Promise<NewestBlock> {
+      const { blockHeight, absoluteSlot } = await rpc
+        .getEpochInfo({ commitment: COMMITMENT })
         .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
+      return { height: blockHeight, slot: absoluteSlot };
+    },
+
+    async getLanded(sig): Promise<LandedTransaction | null> {
+      const landed = LandedSchema.parse(
+        await rpc
+          // Our transactions are version 0, the version with lookup tables.
+          .getTransaction(signature(sig), {
+            commitment: COMMITMENT,
+            encoding: "json",
+            maxSupportedTransactionVersion: 0,
+          })
+          .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) }),
+      );
+      return landed && { error: landed.meta.err, logs: landed.meta.logMessages ?? [] };
     },
   };
 }
@@ -135,6 +168,12 @@ export function createSolanaReader(options: SolanaReaderOptions): SolanaReader {
       }
       const { mint, owner, state } = parsed.data.data.parsed.info;
       return { mint, owner, frozen: state === "frozen" };
+    },
+
+    async getAccountRent(bytes) {
+      return rpc
+        .getMinimumBalanceForRentExemption(BigInt(bytes), { commitment: COMMITMENT })
+        .send({ abortSignal: AbortSignal.timeout(TIMEOUT_MS) });
     },
 
     async getLatestBlockhash() {

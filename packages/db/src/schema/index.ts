@@ -6,6 +6,7 @@ export {
   type NewCandle,
 } from "./candles";
 export { citext } from "./columns";
+export { type NewPosition, type Position, positions } from "./positions";
 export {
   INTENT_KINDS,
   INTENT_STATUSES,
@@ -27,6 +28,15 @@ export {
   type Token,
   tokens,
 } from "./tokens";
+export {
+  type NewTrade,
+  TRADE_SOURCES,
+  TRADE_VALUATIONS,
+  type Trade,
+  type TradeSource,
+  type TradeValuation,
+  trades,
+} from "./trades";
 export {
   type NewTransfer,
   TRANSFER_DIRECTIONS,

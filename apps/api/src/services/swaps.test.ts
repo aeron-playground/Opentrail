@@ -5,11 +5,15 @@ import { AppError } from "@repo/server";
 import type { ErrorCode } from "@repo/shared";
 import { messageHash, SOL, USDC } from "@repo/solana";
 import {
+  AccountRole,
+  type Address,
   address,
+  type Blockhash,
   generateKeyPairSigner,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
+  type Instruction,
 } from "@solana/kit";
 import { createFakeSolana, type FakeSolana } from "../providers/solana/fake";
 import type { Simulation } from "../providers/solana/types";
@@ -21,8 +25,12 @@ import { createSwapService, type QuoteRequest, type TradeLimits } from "./swaps"
 
 const NOW = new Date("2026-10-02T09:00:00.000Z");
 const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
-const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_PROGRAM: Address = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_2022_PROGRAM = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+const ASSOCIATED_TOKEN_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+const SYSTEM_PROGRAM = address("11111111111111111111111111111111");
 const LIMITS: TradeLimits = {
+  tradingEnabled: true,
   maxTradeUsd: 5_000,
   minSolForFeesLamports: 5_000_000n,
   maxPriorityFeeMicroLamports: 1_000_000n,
@@ -41,6 +49,7 @@ const WALLET = await someAddress();
 const TOKEN = await someAddress();
 const UNLISTED = await someAddress();
 const RISKY = await someAddress();
+const CAUTIOUS = await someAddress();
 const SWAP_PROGRAM = fakeRoute({
   inputMint: USDC.mint,
   outputMint: TOKEN,
@@ -80,15 +89,23 @@ beforeEach(async () => {
     { ...token, mint: SOL.mint, symbol: "SOL", decimals: 9, isListed: true, safetyLevel: "ok" },
     { ...token, mint: UNLISTED, symbol: "UNL", isListed: false, safetyLevel: "ok" },
     { ...token, mint: RISKY, symbol: "RSK", isListed: true, safetyLevel: "high_risk" },
+    { ...token, mint: CAUTIOUS, symbol: "CTN", isListed: true, safetyLevel: "caution" },
+    // In our table like in the real one, off the list.
+    { ...token, mint: USDC.mint, symbol: "USDC", isListed: false, safetyLevel: "ok" },
   ]);
 
   solana = createFakeSolana();
   solana.setSol(WALLET, 20_000_000n);
   solana.setToken(WALLET, USDC.mint, 500_000_000n);
-  solana.setToken(WALLET, TOKEN, 1_000_000_000n);
+  for (const mint of [TOKEN, UNLISTED, RISKY, CAUTIOUS]) {
+    solana.setToken(WALLET, mint, 1_000_000_000n);
+  }
   swaps = createFakeSwapProvider();
   prices = new Map([
     [TOKEN, "2"],
+    [UNLISTED, "2"],
+    [RISKY, "2"],
+    [CAUTIOUS, "2"],
     [SOL.mint, "150"],
   ]);
 });
@@ -101,15 +118,15 @@ const priceReader: PriceReader = {
     }),
 };
 
-function service(fees: FeeSettings = FEES_OFF) {
+function service(fees: FeeSettings = FEES_OFF, now = () => NOW, limits = LIMITS) {
   return createSwapService({
     db: handle.db,
     solana,
     swaps,
     fees,
     prices: priceReader,
-    limits: LIMITS,
-    now: () => NOW,
+    limits,
+    now,
   });
 }
 
@@ -154,6 +171,7 @@ async function inspect(base64: string) {
   const price = message.instructions[1]?.data ?? new Uint8Array();
   return {
     programs,
+    blockhash: message.lifetimeToken,
     unitLimit: Number(littleEndian(limit, 1, 4)),
     priorityMicroLamports: littleEndian(price, 1, 8),
     messageHash: await messageHash(transaction.messageBytes),
@@ -185,8 +203,9 @@ describe("quote: a buy", () => {
       feeBps: 0,
       feeUsdcMicro: 0n,
       routeLabel: "Fake pool",
-      expiresAt: new Date("2026-10-02T09:00:45.000Z"),
     });
+    // On its own: toMatchObject doesn't compare dates.
+    expect(quote.expiresAt).toEqual(new Date("2026-10-02T09:00:20.000Z"));
 
     const [intent] = await handle.db.select().from(swapIntents);
     expect(intent).toMatchObject({
@@ -199,8 +218,22 @@ describe("quote: a buy", () => {
       minOutRaw: 99_500_000n,
       provider: "jupiter",
       lastValidBlockHeight: 1_000n,
-      expiresAt: quote.expiresAt,
     });
+    expect(intent?.expiresAt).toEqual(quote.expiresAt);
+    expect(intent?.messageHash).toBe((await inspect(quote.transaction)).messageHash);
+  });
+
+  test("uses a blockhash read after the simulation, so signing gets all its time", async () => {
+    const newer = { blockhash: (await someAddress()) as string as Blockhash };
+    solana.simulateWith(() => {
+      solana.setBlockhash({ ...newer, lastValidBlockHeight: 2_000n });
+      return { error: null, unitsConsumed: 50_000n, logs: [] };
+    });
+    const quote = await service().quote(request());
+
+    expect((await inspect(quote.transaction)).blockhash).toBe(newer.blockhash);
+    const [intent] = await handle.db.select().from(swapIntents);
+    expect(intent?.lastValidBlockHeight).toBe(2_000n);
     expect(intent?.messageHash).toBe((await inspect(quote.transaction)).messageHash);
   });
 
@@ -254,6 +287,67 @@ describe("quote: a sell", () => {
   });
 });
 
+describe("quote: which tokens", () => {
+  test.each<[string, string, string, string]>([
+    ["with nothing wrong", TOKEN, "quoted", "quoted"],
+    ["marked caution", CAUTIOUS, "quoted", "quoted"],
+    ["marked high risk", RISKY, "TOKEN_NOT_SUPPORTED", "quoted"],
+    ["off the list", UNLISTED, "TOKEN_NOT_SUPPORTED", "quoted"],
+    ["we don't know", SWAP_PROGRAM, "TOKEN_NOT_SUPPORTED", "TOKEN_NOT_SUPPORTED"],
+    ["that is USDC itself", USDC.mint, "TOKEN_NOT_SUPPORTED", "TOKEN_NOT_SUPPORTED"],
+  ])("a token %s: someone who holds it can always get out", async (_, mint, buy, sell) => {
+    const outcome = (side: "buy" | "sell") =>
+      service()
+        .quote(request({ side, mint, amountRaw: 50_000_000n }))
+        .then(
+          () => "quoted",
+          (error: unknown) => (error instanceof AppError ? error.code : String(error)),
+        );
+    expect(await outcome("buy")).toBe(buy);
+    expect(await outcome("sell")).toBe(sell);
+  });
+});
+
+// The price of such a token can be old or missing, so its last one must not lock a holder in.
+describe.each([
+  ["off the list", UNLISTED],
+  ["marked high risk", RISKY],
+])("quote: selling a token %s", (_, mint) => {
+  const sell = (amountRaw: bigint) => service().quote(request({ side: "sell", mint, amountRaw }));
+  const routeGives = (expectedOutRaw: bigint) =>
+    swaps.respond((r) => fakeRoute(r, { expectedOutRaw, minOutRaw: expectedOutRaw - 5_000n }));
+
+  test.each([
+    ["makes it look like $0.00005", "0.000001"],
+    ["makes it look like $50 million", "1000000"],
+    ["is missing", null],
+  ])("goes through when the old price %s", async (_, price) => {
+    prices.delete(mint);
+    if (price !== null) prices.set(mint, price);
+    routeGives(25_000_000n);
+    expect(await sell(50_000_000n)).toMatchObject({ expectedOutRaw: 25_000_000n });
+  });
+
+  test.each<[string, bigint, string]>([
+    ["just under $1", 999_999n, "AMOUNT_TOO_SMALL"],
+    ["$1", 1_000_000n, "quoted"],
+    ["the maximum", 5_000_000_000n, "quoted"],
+    ["just over the maximum", 5_000_000_001n, "AMOUNT_TOO_LARGE"],
+  ])("a route that gives %s decides about the limits", async (_, out, expected) => {
+    routeGives(out);
+    const outcome = await sell(50_000_000n).then(
+      () => "quoted",
+      (error: unknown) => (error instanceof AppError ? error.code : String(error)),
+    );
+    expect(outcome).toBe(expected);
+  });
+
+  test("still can't sell more than the wallet holds", async () => {
+    expect(await refusal(sell(1_000_000_001n))).toBe("INSUFFICIENT_BALANCE");
+    expect(swaps.requests).toEqual([]);
+  });
+});
+
 describe("quote: the transaction's compute budget", () => {
   test("simulates with the most compute, then asks for what it used plus 10%, rounded up", async () => {
     solana.simulateWith(() => ({ error: null, unitsConsumed: 48_268n, logs: [] }));
@@ -292,6 +386,89 @@ describe("quote: the transaction's compute budget", () => {
   });
 });
 
+describe("quote: opening token accounts", () => {
+  // As Jupiter writes them: accounts are payer, account, owner, mint, system and token program.
+  const opens = (account: Address, mint: string, tokenProgram = TOKEN_PROGRAM): Instruction => ({
+    programAddress: ASSOCIATED_TOKEN_PROGRAM,
+    accounts: [
+      { address: WALLET, role: AccountRole.WRITABLE_SIGNER },
+      { address: account, role: AccountRole.WRITABLE },
+      ...[WALLET, address(mint), SYSTEM_PROGRAM, tokenProgram].map((at) => ({
+        address: at,
+        role: AccountRole.READONLY,
+      })),
+    ],
+    data: new Uint8Array([1]),
+  });
+  const closes = (account: Address): Instruction => ({
+    programAddress: TOKEN_PROGRAM,
+    accounts: [
+      { address: account, role: AccountRole.WRITABLE },
+      { address: WALLET, role: AccountRole.WRITABLE },
+      { address: WALLET, role: AccountRole.WRITABLE_SIGNER },
+    ],
+    data: new Uint8Array([9]),
+  });
+  let bought: Address;
+  let stop: Address;
+  beforeEach(async () => {
+    [bought, stop] = [await someAddress(), await someAddress()];
+  });
+  const hold = (account: Address) =>
+    solana.setTokenAccount(account, { mint: TOKEN, owner: WALLET, frozen: false });
+
+  test("tells what the account for a token bought the first time costs", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(754_475n);
+    expect(solana.rentReads).toEqual([165]);
+  });
+
+  test("adds the account of a stop on the way", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN), opens(stop, RISKY)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(1_508_950n);
+  });
+
+  test("an account the wallet already has costs nothing", async () => {
+    hold(bought);
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(0n);
+    expect(solana.rentReads).toEqual([]);
+  });
+
+  test("an account closed in the same trade costs nothing", async () => {
+    const parts = { setup: [opens(bought, SOL.mint)], cleanup: [closes(bought)] };
+    swaps.respond((r) => fakeRoute(r, parts));
+    const quote = await service().quote(request({ mint: SOL.mint }));
+    expect(quote.accountRentLamports).toBe(0n);
+  });
+
+  test("a trade that opens nothing asks Solana nothing about it", async () => {
+    await service().quote(request());
+    const reads = solana.reads;
+    expect((await service().quote(request())).accountRentLamports).toBe(0n);
+    expect(solana.reads - reads).toBe(7);
+  });
+
+  test("a Token-2022 account is a bit larger", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN, TOKEN_2022_PROGRAM)] }));
+    expect((await service().quote(request())).accountRentLamports).toBe(767_350n);
+    expect(solana.rentReads).toEqual([170]);
+  });
+
+  test("reads the cost once an hour, not for every price", async () => {
+    swaps.respond((r) => fakeRoute(r, { setup: [opens(bought, TOKEN)] }));
+    let time = NOW.getTime();
+    const swapService = service(FEES_OFF, () => new Date(time));
+    await swapService.quote(request());
+    time += 59 * 60_000;
+    await swapService.quote(request());
+    expect(solana.rentReads).toEqual([165]);
+    time += 60_000;
+    await swapService.quote(request());
+    expect(solana.rentReads).toEqual([165, 165]);
+  });
+});
+
 describe("quote: too big for one transaction", () => {
   test("asks again with fewer accounts until it fits", async () => {
     swaps.respond((r) => fakeRoute(r, { extraAccounts: r.maxAccounts > 40 ? 60 : 5 }));
@@ -308,10 +485,6 @@ describe("quote: too big for one transaction", () => {
 
 describe("quote: refusals", () => {
   test.each<[string, () => Partial<QuoteRequest>, ErrorCode]>([
-    ["a token we don't know", () => ({ mint: SWAP_PROGRAM }), "TOKEN_NOT_SUPPORTED"],
-    ["a token we don't list", () => ({ mint: UNLISTED }), "TOKEN_NOT_SUPPORTED"],
-    ["a high-risk token", () => ({ mint: RISKY }), "TOKEN_NOT_SUPPORTED"],
-    ["USDC for USDC", () => ({ mint: USDC.mint }), "TOKEN_NOT_SUPPORTED"],
     ["a buy under $1", () => ({ amountRaw: 999_999n }), "AMOUNT_TOO_SMALL"],
     ["a buy over the maximum", () => ({ amountRaw: 5_000_000_001n }), "AMOUNT_TOO_LARGE"],
     // 499,999 raw units at $2 per 10^6 is $0.999998.
@@ -330,6 +503,21 @@ describe("quote: refusals", () => {
   ])("refuses %s", async (_, overrides, code) => {
     expect(await refusal(service().quote(request(overrides())))).toBe(code);
     expect(await handle.db.select().from(swapIntents)).toEqual([]);
+  });
+
+  test.each(["buy", "sell"] as const)(
+    "a %s while trading is paused is refused before anyone is asked for a price",
+    async (side) => {
+      const paused = service(FEES_OFF, undefined, { ...LIMITS, tradingEnabled: false });
+      expect(await refusal(paused.quote(request({ side })))).toBe("FEATURE_DISABLED");
+      expect(swaps.requests).toEqual([]);
+      expect(await handle.db.select().from(swapIntents)).toEqual([]);
+    },
+  );
+
+  test("says how large a trade can be", async () => {
+    const tooLarge = service().quote(request({ amountRaw: 5_000_000_001n }));
+    await expect(tooLarge).rejects.toThrow("The maximum per trade is $5,000 right now.");
   });
 
   test("refuses a sell of a token without a stored price", async () => {

@@ -4,6 +4,7 @@ import {
   bigint,
   check,
   index,
+  integer,
   numeric,
   pgTable,
   text,
@@ -16,7 +17,6 @@ import { users } from "./users";
 export const TRANSFER_DIRECTIONS = ["in", "out"] as const;
 export type TransferDirection = (typeof TRANSFER_DIRECTIONS)[number];
 
-// Only deposits are recorded so far; the other kinds arrive with trading and withdrawals.
 export const TRANSFER_KINDS = [
   "deposit",
   "withdrawal",
@@ -43,6 +43,8 @@ export const transfers = pgTable(
     walletAddress: text("wallet_address").notNull(),
     signature: text("signature").notNull(),
     slot: bigint("slot", { mode: "bigint" }).notNull(),
+    // The transaction's place in its block, where the source says it.
+    indexInBlock: integer("index_in_block"),
     blockTime: timestamp("block_time", { withTimezone: true }).notNull(),
     direction: text("direction", { enum: TRANSFER_DIRECTIONS }).notNull(),
     // Native SOL is stored under the wSOL mint, like every other table.
@@ -52,7 +54,7 @@ export const transfers = pgTable(
     // The other side, when the transaction shows exactly one.
     counterparty: text("counterparty"),
     kind: text("kind", { enum: TRANSFER_KINDS }).notNull(),
-    // What it was worth when it arrived, where known: USDC counts one to one.
+    // What it was worth at that moment, where known: USDC counts one to one.
     usdValueMicro: bigint("usd_value_micro", { mode: "bigint" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -66,9 +68,11 @@ export const transfers = pgTable(
       table.kind,
     ),
     index("transfers_user_time_idx").on(table.userId, table.blockTime.desc()),
+    index("transfers_user_mint_slot_idx").on(table.userId, table.mint, table.slot),
     check("transfers_direction_check", sql`${table.direction} in (${quoted(TRANSFER_DIRECTIONS)})`),
     check("transfers_kind_check", sql`${table.kind} in (${quoted(TRANSFER_KINDS)})`),
     check("transfers_amount_check", sql`${table.amountRaw} > 0`),
+    check("transfers_index_in_block_check", sql`${table.indexInBlock} >= 0`),
   ],
 );
 

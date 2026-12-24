@@ -6,6 +6,7 @@ import { useAuth } from "../features/auth/auth-context";
 import { PrivyAuthProvider } from "../features/auth/privy-auth-provider";
 import { LivePricesProvider } from "../features/live/live-prices";
 import { LiveUpdates } from "../features/live/live-updates";
+import { RunningTradeProvider } from "../features/trade/running-trade";
 import { type ApiClient, createWebApi } from "../lib/api";
 import { ApiProvider } from "../lib/api-context";
 import { createQueryClient } from "./query-client";
@@ -60,7 +61,9 @@ export function AppProviders({
   return (
     <QueryClientProvider client={queryClient}>
       <ApiProvider client={api}>
-        <LivePricesProvider>{children}</LivePricesProvider>
+        <LivePricesProvider>
+          <RunningTradeProvider>{children}</RunningTradeProvider>
+        </LivePricesProvider>
       </ApiProvider>
     </QueryClientProvider>
   );

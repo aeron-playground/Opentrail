@@ -16,6 +16,18 @@ describe("formatTokenAmount", () => {
     expect(formatTokenAmount(units, decimals, { ...en, symbol })).toBe(expected);
   });
 
+  test.each([
+    ["the least someone gets", 122_375_600n, 6, "122.375"],
+    ["just under a whole number", 1_999_999_999n, 6, "1,999.99"],
+    ["whole units stay whole", 123_456_760_000n, 5, "1,234,567"],
+    ["a short amount doesn't change", 1_500_000n, 6, "1.5"],
+  ] as const)(
+    "rounding down never shows more than there is: %s",
+    (_, units, decimals, expected) => {
+      expect(formatTokenAmount(units, decimals, { ...en, rounding: "down" })).toBe(expected);
+    },
+  );
+
   test("uses the reader's locale", () => {
     expect(formatTokenAmount(123_450_000n, 5, { locale: "de-DE", symbol: "BONK" })).toBe(
       "1.234,5 BONK",

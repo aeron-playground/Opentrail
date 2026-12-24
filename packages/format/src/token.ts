@@ -2,6 +2,9 @@ import { formatWithTrueMinus, unitsToDecimal } from "./decimal";
 
 export type TokenOptions = { locale?: string; symbol?: string };
 
+/** "down" never shows more than there is: for a balance, or the least someone gets. */
+export type TokenRounding = "nearest" | "down";
+
 function withSymbol(text: string, symbol: string | undefined) {
   return symbol === undefined ? text : `${text} ${symbol}`;
 }
@@ -13,9 +16,10 @@ function withSymbol(text: string, symbol: string | undefined) {
 export function formatTokenAmount(
   units: bigint,
   decimals: number,
-  { locale, symbol }: TokenOptions = {},
+  { locale, symbol, rounding = "nearest" }: TokenOptions & { rounding?: TokenRounding } = {},
 ): string {
   const format = new Intl.NumberFormat(locale, {
+    roundingMode: rounding === "down" ? "trunc" : "halfExpand",
     maximumSignificantDigits: 6,
     maximumFractionDigits: 0,
     roundingPriority: "morePrecision",

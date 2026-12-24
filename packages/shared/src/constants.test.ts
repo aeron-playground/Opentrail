@@ -4,6 +4,7 @@ import {
   FEE_BPS,
   MICRO_USDC_PER_USD,
   MIN_TRADE_MICRO_USDC,
+  SLIPPAGE_BPS,
   USERNAME_PATTERN,
 } from "./constants";
 
@@ -14,6 +15,12 @@ test("the fee on a $100 trade is 10 cents", () => {
 
 test("the smallest trade is one dollar", () => {
   expect(MIN_TRADE_MICRO_USDC).toBe(1_000_000n);
+});
+
+test("the usual slippage is allowed, and below the warning", () => {
+  expect(SLIPPAGE_BPS.min).toBeLessThan(SLIPPAGE_BPS.usual);
+  expect(SLIPPAGE_BPS.usual).toBeLessThan(SLIPPAGE_BPS.warnAbove);
+  expect(SLIPPAGE_BPS.warnAbove).toBeLessThan(SLIPPAGE_BPS.max);
 });
 
 describe("usernames", () => {

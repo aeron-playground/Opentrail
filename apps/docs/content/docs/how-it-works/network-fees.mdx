@@ -3,4 +3,38 @@ title: Network fees
 description: Why you need a little SOL, and what it pays for.
 ---
 
-This page isn't written yet. It will be written once trading works.
+Every trade is written down on Solana, and Solana takes a small fee for that. The fee is paid in
+SOL, Solana's own token, from your own wallet. It goes to the network, not to %APP_NAME%.
+
+## What you pay for
+
+- **The signature.** Each trade has one, and it costs 0.000005 SOL.
+- **Priority.** A small extra that helps your trade get picked up quickly when the network is busy.
+  It follows what others paid in the last moments, and it has an upper limit.
+- **New token accounts, one time.** Your wallet keeps each token in its own small account. The
+  first time you hold a token, that account has to be opened. In December 2026 this cost about
+  0.00075 SOL for each account. Some trades pass through another token on the way, and then they
+  open an account for that one too.
+
+The cost of an account isn't a fee: it's a deposit that Solana holds. It comes back when the account
+is closed. %APP_NAME% doesn't close accounts for you yet.
+
+## Where you see it
+
+The review shows both before you confirm: **Network fee, at most**, and **New token accounts (one
+time)**. "At most" means the real fee is never higher than that.
+
+## When a trade doesn't work
+
+- **It failed on Solana**, for example because the price moved too much: the network fee is used. No
+  account is opened, and you keep your tokens.
+- **It was never picked up:** nothing is used.
+
+## How much SOL to keep
+
+Keep at least 0.02 SOL in your wallet. That's enough for many trades. With less than 0.005 SOL you
+can't trade.
+
+If you sell all your SOL, 0.01 SOL stays behind, so you can still trade. The page also warns you
+before a trade that leaves too little SOL for the next one. See
+[Add funds](../getting-started/add-funds.mdx).

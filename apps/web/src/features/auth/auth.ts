@@ -24,6 +24,11 @@ export type Auth = {
    * loads on Privy's domain, so this app never sees it.
    */
   exportWallet(address: string): Promise<void>;
+  /**
+   * Has the wallet at this address sign a transaction (base64), and gives it back signed. It
+   * sends nothing, and shows no window.
+   */
+  signTransaction(transaction: string, address: string): Promise<string>;
   /** A fresh access token for the API, or null when nobody is signed in. */
   getAccessToken(): Promise<string | null>;
 };

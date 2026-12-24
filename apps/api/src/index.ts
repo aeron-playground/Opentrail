@@ -5,14 +5,16 @@ import { WS_PING_INTERVAL_MS } from "@repo/shared/ws";
 import { createApp } from "./app";
 import { type ApiEnv, readApiEnv } from "./env";
 import { createPrivy } from "./providers/privy/privy";
-import { createSolanaReader } from "./providers/solana/rpc";
+import { createSolanaReader, createSolanaSender } from "./providers/solana/rpc";
 import { createJupiterSwaps } from "./providers/swap/jupiter";
 import { serveOptions } from "./server";
 import { createBalanceService } from "./services/balances";
 import { checkFeeWallet, type FeeSettings, feeSettings } from "./services/fees";
 import { createPriceReader } from "./services/prices";
+import { createSwapSubmit } from "./services/swap-submit";
 import { createSwapService } from "./services/swaps";
 import { createTokenService } from "./services/tokens";
+import { createTxSender } from "./services/tx-sender";
 import { createUsernameService } from "./services/usernames";
 import { createUserService } from "./services/users";
 import { createHub } from "./ws/hub";
@@ -52,26 +54,37 @@ const swaps = createSwapService({
   fees,
   prices,
   limits: {
+    tradingEnabled: env.TRADING_ENABLED,
     maxTradeUsd: env.MAX_TRADE_USD,
     minSolForFeesLamports: env.MIN_SOL_FOR_FEES_LAMPORTS,
     maxPriorityFeeMicroLamports: env.MAX_PRIORITY_FEE_MICROLAMPORTS,
   },
 });
-const app = createApp({
-  logger,
-  corsOrigins: env.CORS_ORIGINS,
-  checkDatabase: database.ping,
-  privy,
-  users,
-  usernames: createUsernameService({ db: database.db }),
-  balances: createBalanceService({ solana }),
-  tokens: createTokenService({ db: database.db }),
-  swaps,
-});
 const hub = createHub({
   privy,
   userIdFor: async (privyDid) => (await users.getOrCreate(privyDid)).id,
   logger,
+});
+const sender = createTxSender({
+  db: database.db,
+  solana: createSolanaSender({ url: env.SOLANA_RPC_URL }),
+  logger,
+  sendsPerSecond: env.SOLANA_SENDS_PER_SECOND,
+  publish: hub.sendToUser,
+});
+const tokens = createTokenService({ db: database.db });
+const app = createApp({
+  logger,
+  corsOrigins: env.CORS_ORIGINS,
+  tradingEnabled: env.TRADING_ENABLED,
+  checkDatabase: database.ping,
+  privy,
+  users,
+  usernames: createUsernameService({ db: database.db }),
+  balances: createBalanceService({ solana, findToken: tokens.detail }),
+  tokens,
+  swaps,
+  submits: createSwapSubmit({ db: database.db, sender }),
 });
 const heartbeat = setInterval(hub.heartbeat, WS_PING_INTERVAL_MS);
 const forwarding = [
@@ -84,7 +97,15 @@ const forwarding = [
   }),
 ];
 const server = Bun.serve(serveOptions({ app, hub, port: env.PORT }));
-logger.info({ port: server.port, fees: fees.enabled ? `${fees.bps} bps` : "off" }, "API started");
+logger.info(
+  {
+    port: server.port,
+    fees: fees.enabled ? `${fees.bps} bps` : "off",
+    trading: env.TRADING_ENABLED ? "on" : "paused",
+  },
+  "API started",
+);
+sender.start();
 
 // Hosts send SIGTERM before they replace the process: tell live connections to come back later,
 // finish open requests, then close the pool.
@@ -94,6 +115,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   hub.closeAll();
   await Promise.all(forwarding.map((listener) => listener.stop()));
   await server.stop();
+  await sender.stop();
   await database.close();
   process.exit(0);
 }

@@ -1,14 +1,17 @@
 // Swap quotes (ADR 0006, ADR 0019): checks a trade, asks the swap provider for a route, builds one
 // transaction with our compute budget and fee, simulates it, and saves it as an intent the person
-// can sign for the next 45 seconds. Nothing here signs or sends anything.
+// can sign for the next 20 seconds. Nothing here signs or sends anything.
 import { type Database, type SwapSide, swapIntents, tokens } from "@repo/db";
 import { marketValue } from "@repo/pnl";
 import { AppError } from "@repo/server";
-import { MICRO_USDC_PER_USD, MIN_TRADE_MICRO_USDC } from "@repo/shared";
+import { HIGH_IMPACT_BPS, MICRO_USDC_PER_USD, MIN_TRADE_MICRO_USDC } from "@repo/shared";
 import {
   associatedTokenAddress,
   buildSwapTransaction,
+  openedTokenAccounts,
   SOL,
+  type SwapParts,
+  type TokenProgram,
   USDC,
   usdcFeeInstruction,
 } from "@repo/solana";
@@ -19,20 +22,24 @@ import { type SwapProvider, SwapProviderError, type SwapRoute } from "../provide
 import { buyFee, type FeeSettings, sellFee } from "./fees";
 import type { PriceReader } from "./prices";
 
-// How long the person has to sign: blockhashes last 60–90 s, so this leaves time to send.
-export const QUOTE_TTL_MS = 45_000;
+// How long the person has to sign: a blockhash lasts about 31 s, so this leaves 11 s to land.
+export const QUOTE_TTL_MS = 20_000;
 // Asked in this order: fewer accounts make a smaller transaction (ADR 0019).
 export const MAX_ACCOUNTS_STEPS = [54, 40, 30] as const;
-// At or above it, the person must confirm a second time.
-export const HIGH_IMPACT_BPS = 500;
 // The most compute units a transaction may use: the first simulation runs with it.
 const MAX_COMPUTE_UNITS = 1_400_000;
 // Solana's fee for the one signature a trade carries.
 const BASE_FEE_LAMPORTS = 5_000n;
 // Solana takes at most this many accounts in one priority fee request.
 const MAX_PRIORITY_FEE_ACCOUNTS = 128;
+// What a wallet's own account for a token takes up. A Token-2022 one can be larger still.
+const TOKEN_ACCOUNT_BYTES: Record<TokenProgram, number> = { "spl-token": 165, "token-2022": 170 };
+// The network rarely changes what an account costs.
+const RENT_KEPT_MS = 60 * 60_000;
 
 export type TradeLimits = {
+  // False pauses trading: no new quotes. One already given can still be submitted while it's fresh.
+  tradingEnabled: boolean;
   // Whole dollars.
   maxTradeUsd: number;
   minSolForFeesLamports: bigint;
@@ -70,6 +77,8 @@ export type Quote = {
   providerFeeBps: number;
   // The signature fee plus the priority fee at the compute limit: the most the network takes.
   networkFeeLamports: bigint;
+  // What the token accounts this trade opens cost, once; 0 when the wallet has them all.
+  accountRentLamports: bigint;
   // The unsigned transaction, base64, for the person's wallet to sign.
   transaction: string;
   expiresAt: Date;
@@ -98,16 +107,17 @@ export function createSwapService({
   limits,
   now = () => new Date(),
 }: SwapServiceDeps): SwapService {
-  // The token must be one we list, and not one marked high risk.
-  async function tradableToken(mint: string) {
+  // A buy needs a token we list and don't mark high risk; whoever holds any of ours can sell it.
+  async function tradableToken({ side, mint }: QuoteRequest) {
     if (mint === USDC.mint) {
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
     const [token] = await db.select().from(tokens).where(eq(tokens.mint, mint));
-    if (!token?.isListed || token.safetyLevel === "high_risk") {
+    const buyable = token?.isListed === true && token.safetyLevel !== "high_risk";
+    if (!token || (side === "buy" && !buyable)) {
       throw new AppError("TOKEN_NOT_SUPPORTED");
     }
-    return token;
+    return { decimals: token.decimals, buyable };
   }
 
   // What the trade is worth in micro-USDC: a buy spends USDC; a sell is valued at the stored price.
@@ -120,6 +130,17 @@ export function createSwapService({
       throw new AppError("QUOTE_UNAVAILABLE");
     }
     return marketValue(request.amountRaw, decimals, price.priceUsd);
+  }
+
+  function checkValue(micro: bigint): void {
+    if (micro < MIN_TRADE_MICRO_USDC) {
+      throw new AppError("AMOUNT_TOO_SMALL");
+    }
+    if (micro > BigInt(limits.maxTradeUsd) * MICRO_USDC_PER_USD) {
+      throw new AppError("AMOUNT_TOO_LARGE", {
+        message: `The maximum per trade is $${limits.maxTradeUsd.toLocaleString("en-US")} right now.`,
+      });
+    }
   }
 
   async function checkBalances(request: QuoteRequest): Promise<void> {
@@ -138,6 +159,33 @@ export function createSwapService({
     if (request.amountRaw > spendable) {
       throw new AppError("INSUFFICIENT_BALANCE");
     }
+  }
+
+  const rents = new Map<TokenProgram, { at: number; lamports: bigint }>();
+  async function rentFor(program: TokenProgram): Promise<bigint> {
+    const at = now().getTime();
+    const kept = rents.get(program);
+    if (kept && at - kept.at < RENT_KEPT_MS) {
+      return kept.lamports;
+    }
+    const lamports = await solana.getAccountRent(TOKEN_ACCOUNT_BYTES[program]);
+    rents.set(program, { at, lamports });
+    return lamports;
+  }
+
+  // The swap's steps name every account it opens; the ones the wallet already has cost nothing.
+  async function accountRent(parts: SwapParts): Promise<bigint> {
+    const accounts = await Promise.all(
+      openedTokenAccounts(parts).map(async ({ account, tokenProgram }) => ({
+        tokenProgram,
+        missing: (await solana.getTokenAccount(account)) === null,
+      })),
+    );
+    let lamports = 0n;
+    for (const { tokenProgram, missing } of accounts) {
+      lamports += missing ? await rentFor(tokenProgram) : 0n;
+    }
+    return lamports;
   }
 
   async function route(request: QuoteRequest, swapInRaw: bigint, maxAccounts: number) {
@@ -162,13 +210,14 @@ export function createSwapService({
 
   return {
     async quote(request) {
-      const token = await tradableToken(request.mint);
-      const value = await valueMicro(request, token.decimals);
-      if (value < MIN_TRADE_MICRO_USDC) {
-        throw new AppError("AMOUNT_TOO_SMALL");
+      if (!limits.tradingEnabled) {
+        throw new AppError("FEATURE_DISABLED");
       }
-      if (value > BigInt(limits.maxTradeUsd) * MICRO_USDC_PER_USD) {
-        throw new AppError("AMOUNT_TOO_LARGE");
+      const token = await tradableToken(request);
+      // Our price of a token nobody can buy may be old, and must not lock its holders in.
+      const valuedByRoute = !token.buyable;
+      if (!valuedByRoute) {
+        checkValue(await valueMicro(request, token.decimals));
       }
       await checkBalances(request);
 
@@ -180,7 +229,7 @@ export function createSwapService({
         mint: USDC.mint,
         tokenProgram: "spl-token",
       });
-      const lifetime = await solana.getLatestBlockhash();
+      const draftLifetime = await solana.getLatestBlockhash();
 
       // The first route whose transaction fits; the compute budget doesn't change the size.
       let chosen: Chosen | null = null;
@@ -201,7 +250,7 @@ export function createSwapService({
           fee: feeInstruction,
           parts: candidate.parts,
           payer,
-          lifetime,
+          lifetime: draftLifetime,
           lookupTables,
         };
         const draft = await buildSwapTransaction({
@@ -217,25 +266,32 @@ export function createSwapService({
       if (!chosen) {
         throw new AppError("QUOTE_UNAVAILABLE");
       }
+      if (valuedByRoute) {
+        checkValue(chosen.route.expectedOutRaw);
+      }
       if (chosen.route.priceImpactBps >= HIGH_IMPACT_BPS && !request.acceptHighImpact) {
         throw new AppError("PRICE_IMPACT_TOO_HIGH");
       }
 
-      const [simulation, recentFees] = await Promise.all([
+      const [simulation, recentFees, accountRentLamports] = await Promise.all([
         solana.simulate(chosen.draft),
         solana.getRecentPriorityFees(writableAccounts(chosen.route.parts.swap)),
+        accountRent(chosen.route.parts),
       ]);
       const computeUnitLimit = unitLimit(simulation);
       const priorityMicroLamports = minBigint(
         paidMedian(recentFees),
         limits.maxPriorityFeeMicroLamports,
       );
+      // Read last: finding and simulating the route took time the person should have to sign.
+      const lifetime = await solana.getLatestBlockhash();
       const built = await buildSwapTransaction({
         ...chosen.plan,
+        lifetime,
         computeUnitLimit,
         priorityMicroLamports,
       });
-      // Only the compute budget changed, and it has a fixed size.
+      // Only the compute budget and the blockhash changed, and both have a fixed size.
       if (!built.fits) {
         throw new AppError("QUOTE_UNAVAILABLE");
       }
@@ -284,6 +340,7 @@ export function createSwapService({
         providerFeeBps: chosen.route.providerFeeBps,
         networkFeeLamports:
           BASE_FEE_LAMPORTS + ceilDiv(BigInt(computeUnitLimit) * priorityMicroLamports, 1_000_000n),
+        accountRentLamports,
         transaction: built.base64,
         expiresAt,
       };

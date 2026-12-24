@@ -1,5 +1,6 @@
 // A transaction as the RPC's getTransaction returns it, which is also how Helius "raw" webhooks
 // deliver it, turned into who gained or lost how much of what.
+import { SOL } from "@repo/solana";
 import { z } from "zod";
 
 export type TokenDelta = { owner: string; mint: string; decimals: number; deltaRaw: bigint };
@@ -14,12 +15,17 @@ export type SolDelta = {
 export type NormalizedTx = {
   signature: string;
   slot: bigint;
+  // The transaction's place in its block, when the source says it.
+  indexInBlock: number | null;
   blockTime: Date;
   failed: boolean;
   feePayer: string;
   networkFeeLamports: bigint;
   tokenDeltas: TokenDelta[];
+  // By account address, which for a wallet is the wallet itself.
   solDeltas: SolDelta[];
+  // SOL locked in token accounts that were opened, or freed from closed ones, by their owner.
+  rentDeltas: SolDelta[];
 };
 
 const TokenBalanceSchema = z.object({
@@ -38,6 +44,9 @@ const Lamports = z.number().nonnegative().refine(Number.isInteger, "Expected a w
 
 const RpcTransactionSchema = z.object({
   slot: z.number().int().nonnegative(),
+  // Solana's name for the place in the block, and Helius' name for it.
+  transactionIndex: z.number().int().nonnegative().nullish(),
+  indexWithinBlock: z.number().int().nonnegative().nullish(),
   blockTime: z.number().int().nullable(),
   meta: z.object({
     err: z.unknown(),
@@ -64,7 +73,7 @@ export function normalizeRpcTransaction(input: unknown): NormalizedTx {
     // prettifyError names each field and the problem in a line, which reads well in last_error.
     throw new Error(`Not a transaction in the RPC shape:\n${z.prettifyError(parsed.error)}`);
   }
-  const { slot, blockTime, meta, transaction } = parsed.data;
+  const { slot, blockTime, meta, transaction, transactionIndex, indexWithinBlock } = parsed.data;
   const [signature] = transaction.signatures;
   const [feePayer] = transaction.message.accountKeys;
   if (blockTime === null) {
@@ -115,11 +124,39 @@ export function normalizeRpcTransaction(input: unknown): NormalizedTx {
   return {
     signature,
     slot: BigInt(slot),
+    indexInBlock: transactionIndex ?? indexWithinBlock ?? null,
     blockTime: new Date(blockTime * 1000),
     failed: meta.err !== null && meta.err !== undefined,
     feePayer,
     networkFeeLamports: BigInt(meta.fee),
     tokenDeltas: [...tokens.values()].filter((delta) => delta.deltaRaw !== 0n),
     solDeltas,
+    rentDeltas: rentDeltasOf(meta),
   };
+}
+
+function rentDeltasOf(meta: z.infer<typeof RpcTransactionSchema>["meta"]): SolDelta[] {
+  const before = new Map(meta.preTokenBalances.map((balance) => [balance.accountIndex, balance]));
+  const after = new Map(meta.postTokenBalances.map((balance) => [balance.accountIndex, balance]));
+  const rents = new Map<string, SolDelta>();
+  for (const index of new Set([...before.keys(), ...after.keys()])) {
+    const [opened, closed] = [after.get(index), before.get(index)];
+    const account = opened ?? closed;
+    // Only an account that is new, or gone, takes or gives back rent.
+    if (account?.owner === undefined || (opened && closed)) {
+      continue;
+    }
+    const [pre, post] = [meta.preBalances[index] ?? 0, meta.postBalances[index] ?? 0];
+    const rent = rents.get(account.owner) ?? {
+      owner: account.owner,
+      deltaLamports: 0n,
+      exact: true,
+    };
+    // The SOL inside a wrapped SOL account is money, not rent.
+    const units = account.mint === SOL.mint ? BigInt(account.uiTokenAmount.amount) : 0n;
+    rent.deltaLamports += BigInt(post) - BigInt(pre) + (opened ? -units : units);
+    rent.exact &&= Number.isSafeInteger(pre) && Number.isSafeInteger(post);
+    rents.set(account.owner, rent);
+  }
+  return [...rents.values()].filter(({ deltaLamports }) => deltaLamports !== 0n);
 }

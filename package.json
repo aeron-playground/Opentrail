@@ -1,6 +1,6 @@
 {
   "name": "opentrail",
-  "version": "0.0.6",
+  "version": "0.0.12",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -34,6 +34,8 @@
     "typescript": "6.0.3"
   },
   "overrides": {
+    "axios": "1.21.1",
+    "es-toolkit": "1.53.2",
     "undici": "7.30.5",
     "ws": "8.23.2"
   }

@@ -25,6 +25,9 @@ function testApp() {
       retryAfterSeconds: Number(c.req.param("seconds")),
     });
   });
+  app.get("/own-words", () => {
+    throw new AppError("PAYLOAD_TOO_LARGE", { message: "The most you can send is 2 MB." });
+  });
   app.get("/crash", () => {
     throw new Error("password=hunter2 in the connection string");
   });
@@ -51,6 +54,15 @@ describe("errorHandler", () => {
       code: "PAYLOAD_TOO_LARGE",
       message: ERRORS.PAYLOAD_TOO_LARGE.message,
       requestId: String(response.headers.get(REQUEST_ID_HEADER)),
+    });
+  });
+
+  test("an AppError can bring its own words, with the same code and status", async () => {
+    const response = await testApp().app.request("/own-words");
+    expect(response.status).toBe(413);
+    expect(await errorOf(response)).toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
+      message: "The most you can send is 2 MB.",
     });
   });
 

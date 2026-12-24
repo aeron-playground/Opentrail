@@ -52,6 +52,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is turned on right now
+         * @description Says whether trading is on or paused, so an app can tell people before they start a trade.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What is on and what is paused. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Status"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -183,11 +222,14 @@ export interface paths {
         };
         /**
          * Get your balances
-         * @description USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. More tokens will be listed as they're added.
+         * @description USDC and SOL in your wallet, read from Solana at the `confirmed` level. The answer can be up to 5 seconds old. Add `mint` to get one more token's balance after them.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description A token whose balance you also want, listed or not. */
+                    mint?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -201,6 +243,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Balances"];
+                    };
+                };
+                /** @description `VALIDATION_FAILED`: `mint` isn't an address. `TOKEN_NOT_SUPPORTED`: we don't know this token. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
                 /** @description `UNAUTHORIZED`: the access token is missing, expired or not valid. */
@@ -521,7 +572,7 @@ export interface paths {
                         "application/json": components["schemas"]["SwapQuote"];
                     };
                 };
-                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED`, `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
+                /** @description `VALIDATION_FAILED`, `TOKEN_NOT_SUPPORTED` (a token that isn't listed or is high risk can't be bought, only sold), `AMOUNT_TOO_SMALL`, `AMOUNT_TOO_LARGE`, `INSUFFICIENT_BALANCE`, `INSUFFICIENT_SOL_FOR_FEES`, `PRICE_IMPACT_TOO_HIGH` (send again with `acceptHighImpact`), or `TX_SIMULATION_FAILED`. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -568,7 +619,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description `QUOTE_BUSY`: getting a price took too long. Try again. */
+                /** @description `QUOTE_BUSY`: getting a price took too long, try again. Or `FEATURE_DISABLED`: trading is paused, see GET /v1/status. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -579,6 +630,177 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/swaps/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a signed trade
+         * @description Checks that the transaction is exactly the one from the quote, signed by your wallet, then sends it and keeps sending it until it lands or no longer can. Follow it with the `swap.status` live message or `GET /v1/swaps/{id}`. Safe to call again: a trade already submitted answers with its status and isn't sent twice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` of the quote. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SwapSubmitRequest"];
+                };
+            };
+            responses: {
+                /** @description Where the trade stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SwapStatus"];
+                    };
+                };
+                /** @description `VALIDATION_FAILED`, or `TX_TAMPERED`: the transaction isn't the quote's, or your wallet's signature isn't valid. Nothing was sent. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `UNAUTHORIZED`: the access token is missing, expired or not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `NOT_FOUND`: you have no trade with this id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `QUOTE_EXPIRED`: ask for a new quote. Nothing was sent. Or `WALLET_NOT_READY`: see GET /v1/me. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `RATE_LIMITED`: more than 10 in a minute. Try again after `Retry-After` seconds. */
+                429: {
+                    headers: {
+                        /** @description Seconds until the next one is allowed. */
+                        "Retry-After": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/swaps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a trade's status
+         * @description Where one of your trades stands: the same fields as the `swap.status` live message.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` of the quote. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Where the trade stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SwapStatus"];
+                    };
+                };
+                /** @description `VALIDATION_FAILED`: the id isn't one. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `UNAUTHORIZED`: the access token is missing, expired or not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `NOT_FOUND`: you have no trade with this id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `WALLET_NOT_READY`: see GET /v1/me. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -614,6 +836,15 @@ export interface components {
             checks: {
                 /** @enum {string} */
                 database: "ok" | "down";
+            };
+        };
+        Status: {
+            trading: {
+                /**
+                 * @description False while trading is paused: quotes answer `FEATURE_DISABLED`. A trade that was already quoted can still be submitted until its quote expires.
+                 * @example true
+                 */
+                enabled: boolean;
             };
         };
         Me: {
@@ -790,7 +1021,7 @@ export interface components {
              */
             priceUpdatedAt: string | null;
             /**
-             * @description Whether the token can be traded. USDC, which you pay with, isn't.
+             * @description Whether the token is on our list. Only a listed token that isn't high risk can be bought. Whoever holds one that can't be bought can still sell it. USDC, which you pay with, isn't listed.
              * @example true
              */
             isListed: boolean;
@@ -936,12 +1167,17 @@ export interface components {
              * @example 58095
              */
             networkFeeLamports: string;
+            /**
+             * @description What opening token accounts costs, once, on top of the network fee: one for the token you get, and one for each token the route stops at, if your wallet has none yet. Closing an account gives it back. In raw units, as a string so no digit is lost.
+             * @example 754475
+             */
+            accountRentLamports: string;
             /** @description The unsigned transaction, base64. Sign it in the wallet and submit it unchanged. */
             transaction: string;
             /**
              * Format: date-time
-             * @description When this quote stops being accepted: 45 seconds after it was made.
-             * @example 2026-10-02T09:00:45.000Z
+             * @description When this quote stops being accepted: 20 seconds after it was made.
+             * @example 2026-10-02T09:00:20.000Z
              */
             expiresAt: string;
         };
@@ -974,6 +1210,33 @@ export interface components {
              * @example false
              */
             acceptHighImpact: boolean;
+        };
+        SwapStatus: {
+            /**
+             * Format: uuid
+             * @description The quote's id.
+             * @example 0192b6f0-7c1e-7a3b-9d7e-3f5c1a2b4d6e
+             */
+            id: string;
+            /**
+             * @description `built`: quoted, not submitted. `submitted`: sent, waiting to land. `confirmed`: done. `failed`: landed, but the swap failed. `expired`: never landed, and nothing was spent. It only moves forward.
+             * @example submitted
+             * @enum {string}
+             */
+            status: "built" | "submitted" | "confirmed" | "failed" | "expired";
+            /** @description The transaction's signature on Solana; null until it's submitted. */
+            signature: string | null;
+            /**
+             * @description Why a `failed` trade failed. More may be added: show `message` for one you don't know.
+             * @enum {string|null}
+             */
+            reason: "slippage" | "insufficient_sol" | "frozen" | "unknown" | null;
+            /** @description What happened, in plain words, for a `failed` or `expired` trade. */
+            message: string | null;
+        };
+        SwapSubmitRequest: {
+            /** @description The quote's transaction, signed by your wallet and otherwise unchanged, base64. */
+            transaction: string;
         };
     };
     responses: never;

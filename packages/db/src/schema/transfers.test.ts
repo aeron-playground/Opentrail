@@ -67,6 +67,14 @@ describe("transfers", () => {
     expect(row?.slot).toBe(9_007_199_254_740_993n);
   });
 
+  test("knows its place in the block only when the source says it", async () => {
+    const rows = await handle.db
+      .insert(transfers)
+      .values([deposit(), deposit({ signature: "another", indexInBlock: 0 })])
+      .returning();
+    expect(rows.map((row) => row.indexInBlock)).toEqual([null, 0]);
+  });
+
   test("stores a transaction once per user, mint, direction and kind", async () => {
     await handle.db.insert(transfers).values(deposit());
     expect(await insertError(deposit())).toBe(UNIQUE_VIOLATION);
@@ -83,6 +91,7 @@ describe("transfers", () => {
   test.each([
     ["an amount of zero", { amountRaw: 0n }],
     ["a negative amount", { amountRaw: -1n }],
+    ["a negative place in the block", { indexInBlock: -1 }],
   ])("refuses %s", async (_, overrides) => {
     expect(await insertError(deposit(overrides))).toBe(CHECK_VIOLATION);
   });
