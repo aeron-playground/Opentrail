@@ -38,9 +38,11 @@ its own work:
    app doesn't show up within two minutes.
 2. If both are equal, nothing is missing. That's three calls, however many tokens the wallet holds.
 3. If not, it reads the history of the wallet and of its token accounts, back to the last time both
-   were equal. What's missing goes into the same inbox as webhook deliveries.
-4. If they still differ five minutes later and no transaction is missing, it logs "the ledger differs
-   from the chain", with the user's id and the tokens. The indexer never invents a correction, so
-   that line always means there's a bug to look into.
+   were equal. What's missing goes into the same inbox as webhook deliveries. A wallet with very many
+   tokens or transactions takes several checks, one after the other.
+4. If nothing is missing there, it searches once more from the beginning, because two lost
+   transactions can cancel out and look right.
+5. If they still differ, it logs "the ledger differs from the chain", with the user's id and the
+   tokens. The indexer never invents a correction, so look into that line: it's most likely a bug.
 
 A fuller picture of how a trade moves through the system will follow as those parts are built.

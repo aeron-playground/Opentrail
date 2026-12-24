@@ -20,6 +20,7 @@ import { createWalletBook, type WalletBook } from "../wallet-book";
 import { processInboxJob } from "./process-inbox";
 import {
   MAX_FETCHED,
+  MAX_HISTORY_CALLS,
   MAX_HISTORY_PAGES,
   reconcileWalletsJob,
   WALLETS_PER_RUN,
@@ -364,6 +365,144 @@ describe("a lost transaction", () => {
   });
 });
 
+describe("a search that can't finish in one check", () => {
+  const historyCalls = () => solana.calls.filter((call) => call.startsWith("getHistory"));
+
+  test("a wallet with very many tokens is searched part by part, each address once", async () => {
+    await insertUser(handle.db, ME);
+    const mints = Array.from({ length: MAX_HISTORY_CALLS + 10 }, (_, i) => `made-up-${i}`);
+    const accounts = mints.map((mint) => ({ address: `account-of-${mint}`, mint }));
+    const last = accounts.at(-1)?.address ?? "";
+    const quiet = deposit(70, 20, { named: last });
+    onChain({ [last]: [quiet] }, { accounts });
+    const amounts = new Map(mints.map((mint) => [mint, 1n]));
+    solana.holdings.set(ME, { slot: 1_000n, amounts, accounts });
+
+    await job.run();
+    expect(historyCalls()).toHaveLength(MAX_HISTORY_CALLS);
+    expect(await handle.db.$count(webhookEvents)).toBe(0);
+    const check = await savedCheck();
+    expect(untilNext(check)).toBe(0);
+    expect(check.differsSince).toEqual(check.checkedAt);
+
+    await job.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(1);
+    expect(historyCalls()).toHaveLength(mints.length + 1);
+    expect(new Set(historyCalls()).size).toBe(mints.length + 1);
+    expect(untilNext(await savedCheck())).toBe(5 * MINUTE);
+    // What was found counts for the whole search, not only for its last part.
+    expect(log.lines).toEqual([
+      expect.objectContaining({ msg: "missing transactions found", found: 1 }),
+    ]);
+  });
+
+  test("answers that stay empty don't hide what's newer", async () => {
+    await insertUser(handle.db, ME);
+    const lost = deposit(70, 900);
+    onChain({ [ME]: [lost] });
+    const pruned = Array.from({ length: MAX_FETCHED }, (_, i) => ({
+      signature: `pruned-${i}`,
+      slot: 10n,
+    }));
+    solana.history.set(ME, [...(solana.history.get(ME) ?? []), ...pruned]);
+
+    await job.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(0);
+    await job.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(1);
+  });
+
+  test("a transaction that keeps failing doesn't stop the ones after it", async () => {
+    const maya = await insertUser(handle.db, ME);
+    const [odd, fine] = [deposit(1, 10), deposit(2, 20)];
+    onChain({ [ME]: [odd, fine] });
+    solana.failWhen((call) => call === `getTransaction ${signatureOf(odd)}`);
+
+    await job.run();
+    expect((await inbox.nextPending(10)).map(({ signature }) => signature)).toEqual([
+      signatureOf(fine),
+    ]);
+    expect(log.lines).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        msg: "a missing transaction couldn't be fetched; it will be tried again",
+        userId: maya,
+        signature: signatureOf(odd),
+      }),
+    );
+    expect(untilNext(await savedCheck())).toBe(5 * MINUTE);
+
+    solana.failWhen(null);
+    await pass(5 * MINUTE);
+    await job.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(2);
+  });
+
+  test("if only failures are left, it isn't called a difference nobody can explain", async () => {
+    await insertUser(handle.db, ME);
+    const odd = deposit(1, 10);
+    onChain({ [ME]: [odd] });
+    solana.failWhen((call) => call.startsWith("getTransaction"));
+    await job.run();
+    expect(await handle.db.$count(walletChecks)).toBe(0);
+    expect(messages()).toEqual([
+      "a missing transaction couldn't be fetched; it will be tried again",
+      "a wallet couldn't be checked; it will be tried again",
+    ]);
+  });
+
+  test("three failed transactions in a row end the check, and the next one goes on after them", async () => {
+    await insertUser(handle.db, ME);
+    const lost = Array.from({ length: 5 }, (_, i) => deposit(1, 10 + i));
+    onChain({ [ME]: lost });
+    let time = 0;
+    const patient = reconcileWalletsJob({
+      walletBook: book,
+      inbox,
+      solana,
+      logger: log.logger,
+      now: () => time,
+    });
+    const bad = new Set(lost.slice(0, 3).map((raw) => `getTransaction ${signatureOf(raw)}`));
+    solana.failWhen((call) => bad.has(call));
+    await patient.run();
+    expect(solana.calls.filter((call) => call.startsWith("getTransaction"))).toHaveLength(3);
+    expect(await handle.db.$count(webhookEvents)).toBe(0);
+
+    time = 10 * MINUTE;
+    await patient.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(2);
+  });
+});
+
+describe("a hole from before the ledger was last right", () => {
+  test("is searched for from the beginning, before anything is called a difference", async () => {
+    // Two lost transactions can cancel out, so the wallet once looked right with both missing.
+    const maya = await insertUser(handle.db, ME);
+    const lost = deposit(70, 20);
+    onChain({ [ME]: [lost] });
+    await book.save(maya, {
+      checkedAt: new Date(0),
+      nextCheckAt: new Date(0),
+      completeToSlot: 500n,
+      differsSince: new Date(0),
+    });
+
+    await job.run();
+    expect(await handle.db.$count(webhookEvents)).toBe(0);
+    const check = await savedCheck();
+    expect(check.completeToSlot).toBeNull();
+    expect(untilNext(check)).toBe(5 * MINUTE);
+    expect(log.lines).toEqual([]);
+
+    await pass(5 * MINUTE);
+    await job.run();
+    expect((await inbox.nextPending(10)).map(({ signature }) => signature)).toEqual([
+      signatureOf(lost),
+    ]);
+  });
+});
+
 describe("a difference that nothing explains", () => {
   test("a message still on its way gets five minutes, and no second copy", async () => {
     await insertUser(handle.db, ME);
@@ -480,7 +619,8 @@ describe("when something fails", () => {
 
     solana.failWhen(null);
     solana.calls.length = 0;
-    await reconcileWalletsJob({ walletBook: book, inbox, solana, logger: log.logger }).run();
+    await pass(5 * MINUTE);
+    await job.run();
     expect(solana.calls).not.toContain(`getTransaction ${signatureOf(first)}`);
     expect(await handle.db.$count(webhookEvents)).toBe(2);
   });
@@ -501,6 +641,71 @@ describe("when something fails", () => {
     await job.run();
     expect(solana.calls).toHaveLength(4);
     expect(await handle.db.$count(walletChecks)).toBe(1);
+  });
+
+  test("wallets that always fail wait longer each time, so healthy ones get their turn", async () => {
+    for (let i = 0; i < 60; i++) await insertUser(handle.db, `broken-${i}`);
+    const healthy = await insertUser(handle.db, ME);
+    await book.save(healthy, {
+      checkedAt: new Date(0),
+      nextCheckAt: new Date(0),
+      completeToSlot: null,
+      differsSince: null,
+    });
+    let time = 0;
+    const patient = reconcileWalletsJob({
+      walletBook: book,
+      inbox,
+      solana,
+      logger: log.logger,
+      now: () => time,
+    });
+    solana.failWhen((call) => call.startsWith("getHoldings broken"));
+    for (; time < 30 * MINUTE; time += MINUTE / 2) await patient.run();
+    expect(solana.calls).toContain(`getHoldings ${ME}`);
+
+    // Ten minutes, twenty, forty and so on, but never more than four hours.
+    const one = "getHoldings broken-0";
+    const times: number[] = [];
+    solana.calls.length = 0;
+    await handle.db.delete(walletChecks);
+    await handle.db.execute(sql`delete from users where wallet_address <> 'broken-0'`);
+    for (time = 0; time < 20 * 60 * MINUTE; time += 10 * MINUTE) {
+      const before = solana.calls.filter((call) => call === one).length;
+      await patient.run();
+      if (solana.calls.filter((call) => call === one).length > before) times.push(time / MINUTE);
+    }
+    const pauses = times.slice(1).map((at, i) => at - (times[i] ?? 0));
+    expect(Math.max(...pauses)).toBe(240);
+    expect(pauses).toEqual([...pauses].sort((a, b) => a - b));
+  });
+
+  test("one good check ends the longer waiting", async () => {
+    const maya = await insertUser(handle.db, ME);
+    let time = 0;
+    const patient = reconcileWalletsJob({
+      walletBook: book,
+      inbox,
+      solana,
+      logger: log.logger,
+      now: () => time,
+    });
+    solana.failWhen(() => true);
+    await patient.run();
+    time = 10 * MINUTE;
+    await patient.run();
+    solana.failWhen(null);
+    time = 30 * MINUTE;
+    await patient.run();
+    expect(await handle.db.$count(walletChecks)).toBe(1);
+
+    await handle.db.delete(walletChecks);
+    solana.failWhen(() => true);
+    await patient.run();
+    solana.failWhen(null);
+    time = 40 * MINUTE;
+    await patient.run();
+    expect((await savedCheck()).userId).toBe(maya);
   });
 
   test("failures that aren't in a row don't end it", async () => {
