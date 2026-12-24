@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.12](https://github.com/aeron-playground/Opentrail/compare/v0.0.11...v0.0.12) (2026-12-24)
+
+
+### Features
+
+* **db:** add the trades and positions tables ([#173](https://github.com/aeron-playground/Opentrail/issues/173)) ([90ee7cf](https://github.com/aeron-playground/Opentrail/commit/90ee7cf3452b6f07449b4b03dc4d0ca760dbef16))
+* **indexer:** read trades, withdrawals, fees and rent ([#174](https://github.com/aeron-playground/Opentrail/issues/174)) ([ef5a962](https://github.com/aeron-playground/Opentrail/commit/ef5a962917987069b513513c84c51ef7b2549d9b))
+* **indexer:** rebuild positions from the ledger ([#176](https://github.com/aeron-playground/Opentrail/issues/176)) ([f77cff4](https://github.com/aeron-playground/Opentrail/commit/f77cff44f74944112d16c39005e663450176b9e2))
+* **indexer:** save trades and work out positions ([#175](https://github.com/aeron-playground/Opentrail/issues/175)) ([cba3ac3](https://github.com/aeron-playground/Opentrail/commit/cba3ac39764d76468b0f6d233a7e4e811dc524c4))
+
 ## [0.0.11](https://github.com/aeron-playground/Opentrail/compare/v0.0.10...v0.0.11) (2026-12-23)
 
 
