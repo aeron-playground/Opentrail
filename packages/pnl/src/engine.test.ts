@@ -340,6 +340,15 @@ describe("walk", () => {
     expect(walk([event]).steps[0]?.event).toBe(event);
   });
 
+  test("leaves the list it was given alone", () => {
+    const events: LedgerEvent[] = [
+      { kind: "buy", quantity: 1n, cost: 1n, slot: 2, signature: "b" },
+      { kind: "buy", quantity: 1n, cost: 1n, slot: 1, signature: "a" },
+    ];
+    walk(events);
+    expect(events.map((event) => event.signature)).toEqual(["b", "a"]);
+  });
+
   test("nothing happened: no steps and an empty position", () => {
     expect(walk([])).toEqual({ steps: [], position: EMPTY_POSITION });
   });
