@@ -112,7 +112,7 @@ export function unrealized(position: Position, decimals: number, price: string):
   return marketValue(position.quantity, decimals, price) - position.costBasis;
 }
 
-/** Where an event sits on the chain: by slot, then by position in the block, then signature. */
+/** Where an event sits on the chain: its slot, its place in the block when known, its signature. */
 export type ChainOrder = { slot: number; indexInBlock?: number; signature: string };
 
 export type LedgerEvent = ChainOrder &
@@ -123,21 +123,32 @@ export type LedgerEvent = ChainOrder &
     | { kind: "transfer_out"; quantity: bigint }
   );
 
-export function compareChainOrder(a: ChainOrder, b: ChainOrder): number {
-  if (a.slot !== b.slot) {
-    return a.slot - b.slot;
-  }
-  if (
-    a.indexInBlock !== undefined &&
-    b.indexInBlock !== undefined &&
-    a.indexInBlock !== b.indexInBlock
-  ) {
-    return a.indexInBlock - b.indexInBlock;
-  }
-  if (a.signature === b.signature) {
+// In one transaction: what comes in first, then sales, then what is sent away.
+const KIND_ORDER = { buy: 0, transfer_in: 1, sell: 2, transfer_out: 3 } as const;
+
+const comesIn = (event: LedgerEvent) => event.kind === "buy" || event.kind === "transfer_in";
+
+// Without a known place in the block, tokens arrive first and leave last, so no gap appears.
+function placeInBlock(event: LedgerEvent): number {
+  return event.indexInBlock ?? (comesIn(event) ? -1 : Number.POSITIVE_INFINITY);
+}
+
+function compare<T extends number | bigint | string>(a: T, b: T): number {
+  if (a === b) {
     return 0;
   }
-  return a.signature < b.signature ? -1 : 1;
+  return a < b ? -1 : 1;
+}
+
+/** Sorts events the way the chain ran them. Every event has a fixed key, so it can't be circular. */
+export function compareChainOrder(a: LedgerEvent, b: LedgerEvent): number {
+  return (
+    compare(a.slot, b.slot) ||
+    compare(placeInBlock(a), placeInBlock(b)) ||
+    compare(a.signature, b.signature) ||
+    compare(KIND_ORDER[a.kind], KIND_ORDER[b.kind]) ||
+    compare(a.quantity, b.quantity)
+  );
 }
 
 export function applyEvent(position: Position, event: LedgerEvent): Position {
@@ -156,4 +167,37 @@ export function applyEvent(position: Position, event: LedgerEvent): Position {
 /** Builds a position from scratch: events are applied in chain order, whatever order they came in. */
 export function replay(events: readonly LedgerEvent[]): Position {
   return [...events].sort(compareChainOrder).reduce(applyEvent, EMPTY_POSITION);
+}
+
+export type Step<E extends LedgerEvent = LedgerEvent> = {
+  event: E;
+  before: Position;
+  after: Position;
+  /** How many tokens left that the ledger never saw arrive. */
+  missing: bigint;
+};
+
+// Missing tokens count as arrived just before, at the sale price: no false profit, no false loss.
+function addMissing(position: Position, event: LedgerEvent, missing: bigint): Position {
+  const value = event.kind === "sell" ? mulDiv(event.proceeds, missing, event.quantity) : 0n;
+  return applyTransferIn(position, { quantity: missing, value });
+}
+
+/**
+ * Like replay, but it never refuses a history with gaps, and it shows every step. Use it for real
+ * wallets, where a deposit can be unknown or still on its way.
+ */
+export function walk<E extends LedgerEvent>(
+  events: readonly E[],
+): { steps: Step<E>[]; position: Position } {
+  let position = EMPTY_POSITION;
+  const steps = [...events].sort(compareChainOrder).map((event) => {
+    const before = position;
+    const short = comesIn(event) ? 0n : event.quantity - before.quantity;
+    const missing = short > 0n ? short : 0n;
+    const covered = missing > 0n ? addMissing(before, event, missing) : before;
+    position = applyEvent(covered, event);
+    return { event, before, after: position, missing };
+  });
+  return { steps, position };
 }

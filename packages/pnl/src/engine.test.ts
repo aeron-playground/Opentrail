@@ -14,6 +14,7 @@ import {
   type Position,
   replay,
   unrealized,
+  walk,
 } from "./engine";
 
 // Events without a place on the chain, applied in the order written.
@@ -173,32 +174,91 @@ describe("unrealized", () => {
 });
 
 describe("compareChainOrder", () => {
-  test.each([
-    ["an earlier slot first", { slot: 1, signature: "b" }, { slot: 2, signature: "a" }, -1],
-    ["a later slot last", { slot: 3, signature: "a" }, { slot: 2, signature: "b" }, 1],
+  const buy = { kind: "buy", quantity: 1n, cost: 1n } as const;
+  const arrival = { kind: "transfer_in", quantity: 1n, value: 1n } as const;
+  const sell = { kind: "sell", quantity: 1n, proceeds: 1n } as const;
+  const departure = { kind: "transfer_out", quantity: 1n } as const;
+
+  test.each<[string, LedgerEvent, LedgerEvent, number]>([
     [
-      "in one slot, the position in the block",
-      { slot: 1, indexInBlock: 2, signature: "a" },
-      { slot: 1, indexInBlock: 1, signature: "b" },
-      1,
-    ],
-    [
-      "without both positions, the signature",
-      { slot: 1, indexInBlock: 2, signature: "a" },
-      { slot: 1, signature: "b" },
+      "an earlier slot first",
+      { ...sell, slot: 1, signature: "b" },
+      { ...buy, slot: 2, signature: "a" },
       -1,
     ],
     [
-      "the same position in the block, then the signature",
-      { slot: 1, indexInBlock: 1, signature: "b" },
-      { slot: 1, indexInBlock: 1, signature: "a" },
+      "in one slot, the place in the block, even when it puts a sale first",
+      { ...sell, slot: 1, indexInBlock: 3, signature: "b" },
+      { ...buy, slot: 1, indexInBlock: 9, signature: "a" },
+      -1,
+    ],
+    [
+      "without places, what comes in before what goes out",
+      { ...buy, slot: 1, signature: "b" },
+      { ...sell, slot: 1, signature: "a" },
+      -1,
+    ],
+    [
+      "in one transaction, what comes in before what goes out",
+      { ...arrival, slot: 1, indexInBlock: 4, signature: "a" },
+      { ...departure, slot: 1, indexInBlock: 4, signature: "a" },
+      -1,
+    ],
+    [
+      "coming in without a place counts before every known place",
+      { ...arrival, slot: 1, signature: "b" },
+      { ...sell, slot: 1, indexInBlock: 0, signature: "a" },
+      -1,
+    ],
+    [
+      "going out without a place counts after every known place",
+      { ...departure, slot: 1, signature: "a" },
+      { ...buy, slot: 1, indexInBlock: 900, signature: "b" },
       1,
     ],
-    ["the same event", { slot: 1, signature: "a" }, { slot: 1, signature: "a" }, 0],
-  ] as const)("%s", (_, a, b, sign) => {
+    [
+      "then the signature",
+      { ...buy, slot: 1, signature: "a" },
+      { ...buy, slot: 1, signature: "b" },
+      -1,
+    ],
+    [
+      "then a sale before a transfer in the same transaction",
+      { ...sell, slot: 1, signature: "a" },
+      { ...departure, slot: 1, signature: "a" },
+      -1,
+    ],
+    [
+      "then the smaller amount",
+      { ...departure, slot: 1, signature: "a", quantity: 2n },
+      { ...departure, slot: 1, signature: "a", quantity: 9n },
+      -1,
+    ],
+    ["the same event", { ...buy, slot: 1, signature: "a" }, { ...buy, slot: 1, signature: "a" }, 0],
+  ])("%s", (_, a, b, sign) => {
     expect(Math.sign(compareChainOrder(a, b))).toBe(sign);
+    expect(Math.sign(compareChainOrder(b, a))).toBe(sign === 0 ? 0 : -sign);
   });
 });
+
+// A small, seeded generator, so a failure always shows the same history.
+function random(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state % below;
+  };
+}
+
+function shuffled<T>(items: T[], seed: number): T[] {
+  const next = random(seed);
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index--) {
+    const other = next(index + 1);
+    [copy[index], copy[other]] = [copy[other] as T, copy[index] as T];
+  }
+  return copy;
+}
 
 describe("replay", () => {
   test("nothing happened: an empty position", () => {
@@ -217,15 +277,6 @@ describe("replay", () => {
     expect(() => applyEvent(EMPTY_POSITION, sell)).toThrow(InsufficientQuantityError);
     expect(replay([sell, buy])).toEqual({ quantity: 5n, costBasis: 50n, realized: 30n });
   });
-
-  // A small, seeded generator, so a failure always shows the same history.
-  function random(seed: number) {
-    let state = seed;
-    return (below: number) => {
-      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return state % below;
-    };
-  }
 
   function history(seed: number): LedgerEvent[] {
     const next = random(seed);
@@ -259,16 +310,6 @@ describe("replay", () => {
     return events;
   }
 
-  function shuffled<T>(items: T[], seed: number): T[] {
-    const next = random(seed);
-    const copy = [...items];
-    for (let index = copy.length - 1; index > 0; index--) {
-      const other = next(index + 1);
-      [copy[index], copy[other]] = [copy[other] as T, copy[index] as T];
-    }
-    return copy;
-  }
-
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     test(`history ${seed}: rebuilding from scratch equals updating step by step`, () => {
       const events = history(seed);
@@ -276,4 +317,89 @@ describe("replay", () => {
       expect(replay(shuffled(events, seed + 100))).toEqual(stepByStep);
     });
   }
+});
+
+describe("walk", () => {
+  test("gives the position before and after every event, in chain order", () => {
+    const sell = { kind: "sell", quantity: 5n, proceeds: 80n, slot: 20, signature: "b" } as const;
+    const buy = { kind: "buy", quantity: 10n, cost: 100n, slot: 10, signature: "a" } as const;
+    const bought = { quantity: 10n, costBasis: 100n, realized: 0n };
+    const sold = { quantity: 5n, costBasis: 50n, realized: 30n };
+
+    expect(walk([sell, buy])).toEqual({
+      steps: [
+        { event: buy, before: EMPTY_POSITION, after: bought, missing: 0n },
+        { event: sell, before: bought, after: sold, missing: 0n },
+      ],
+      position: sold,
+    });
+  });
+
+  test("hands back the very events it was given, so a caller can match them to its rows", () => {
+    const event = { kind: "buy", quantity: 1n, cost: 1n, slot: 1, signature: "a", id: 7 } as const;
+    expect(walk([event]).steps[0]?.event).toBe(event);
+  });
+
+  test("nothing happened: no steps and an empty position", () => {
+    expect(walk([])).toEqual({ steps: [], position: EMPTY_POSITION });
+  });
+
+  // 40 tokens that cost $10, then 100 leave: 60 are missing.
+  const held = { kind: "buy", quantity: 40n, cost: 10_000_000n, slot: 1, signature: "a" } as const;
+
+  test("a sale of more than is held counts the missing tokens at the sale price", () => {
+    const { steps, position } = walk([
+      held,
+      { kind: "sell", quantity: 100n, proceeds: 50_000_000n, slot: 2, signature: "b" },
+    ]);
+    // The 60 missing cost $30, so only the 40 that were known make a profit: $20 - $10.
+    expect(steps[1]?.missing).toBe(60n);
+    expect(steps[1]?.before).toEqual({ quantity: 40n, costBasis: 10_000_000n, realized: 0n });
+    expect(position).toEqual({ quantity: 0n, costBasis: 0n, realized: 10_000_000n });
+  });
+
+  test("a sale of something never seen arriving is neither a gain nor a loss", () => {
+    const { steps, position } = walk([
+      { kind: "sell", quantity: 7n, proceeds: 999n, slot: 2, signature: "b" },
+    ]);
+    expect(steps[0]?.missing).toBe(7n);
+    expect(position).toEqual(EMPTY_POSITION);
+  });
+
+  test("more sent away than is held realizes nothing and leaves nothing", () => {
+    const { steps, position } = walk([
+      held,
+      { kind: "transfer_out", quantity: 100n, slot: 2, signature: "b" },
+    ]);
+    expect(steps[1]?.missing).toBe(60n);
+    expect(position).toEqual(EMPTY_POSITION);
+  });
+
+  test("a buy and a sale of all of it in one block leave no gap", () => {
+    const { steps } = walk([
+      { kind: "sell", quantity: 10n, proceeds: 90n, slot: 5, signature: "a" },
+      { kind: "buy", quantity: 10n, cost: 80n, slot: 5, signature: "b" },
+    ]);
+    expect(steps.map((step) => step.missing)).toEqual([0n, 0n]);
+  });
+
+  test("any order in, the same result out, also when only some places in a block are known", () => {
+    // One block: with a pair-by-pair rule, these three can go round in a circle.
+    const events: LedgerEvent[] = [
+      { kind: "buy", quantity: 100n, cost: 1_000n, slot: 1, signature: "start" },
+      { kind: "sell", quantity: 10n, proceeds: 333n, slot: 5, indexInBlock: 1, signature: "z" },
+      { kind: "sell", quantity: 20n, proceeds: 100n, slot: 5, signature: "m" },
+      { kind: "buy", quantity: 7n, cost: 991n, slot: 5, indexInBlock: 2, signature: "a" },
+      { kind: "transfer_in", quantity: 3n, value: 17n, slot: 5, signature: "k" },
+      { kind: "transfer_out", quantity: 9n, slot: 5, indexInBlock: 3, signature: "c" },
+      { kind: "transfer_out", quantity: 4n, slot: 5, indexInBlock: 3, signature: "c" },
+      { kind: "sell", quantity: 11n, proceeds: 71n, slot: 5, indexInBlock: 3, signature: "c" },
+      { kind: "transfer_out", quantity: 90n, slot: 6, signature: "d" },
+      { kind: "buy", quantity: 13n, cost: 131n, slot: 7, signature: "e" },
+    ];
+    const expected = walk(events);
+    for (let seed = 1; seed <= 200; seed++) {
+      expect(walk(shuffled(events, seed))).toEqual(expected);
+    }
+  });
 });
