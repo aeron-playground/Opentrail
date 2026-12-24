@@ -68,11 +68,11 @@ const record = async (name: string) => save(await fixture(name));
 
 const nothing = { trades: 0, transfers: 0, usersNotified: 0, gaps: [] };
 
-// The price of a token on the day of the swap fixtures.
-async function priceOnTheDay(mint: string, close: string) {
+// The price of a token on one day; most fixtures are from the 24th of December.
+async function priceOnTheDay(mint: string, close: string, day = "2026-12-24") {
   await insertToken(handle.db, mint);
   const values = { open: close, high: close, low: close, close, volumeUsd: "0" };
-  const bucketStart = new Date("2026-12-24T00:00:00Z");
+  const bucketStart = new Date(`${day}T00:00:00Z`);
   await handle.db.insert(candles).values({ mint, timeframe: "1d", bucketStart, ...values });
 }
 
@@ -260,7 +260,18 @@ describe("recordTransaction", () => {
     );
   });
 
-  test("a transfer is worth its amount at the price of that day", async () => {
+  test("a deposit counts at the price of the day it arrived, not today's", async () => {
+    await insertUser(handle.db, SOL_RECEIVER);
+    await priceOnTheDay(SOL.mint, "150", "2026-09-26");
+    await record("transfer-sol");
+    // 0.009402371 SOL at $150.
+    expect(await handle.db.select().from(transfers)).toMatchObject([{ usdValueMicro: 1_410_356n }]);
+    expect(await handle.db.select().from(positions)).toMatchObject([
+      { quantityRaw: 9_402_371n, costBasisMicro: 1_410_356n },
+    ]);
+  });
+
+  test("fees and tips have a value too", async () => {
     await insertUser(handle.db, SWAPPER);
     await priceOnTheDay(SOL.mint, "150");
     await record("swap-token-for-token");
