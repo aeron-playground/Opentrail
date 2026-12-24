@@ -1,6 +1,16 @@
 // Helpers for this app's tests. Never import this from app code.
 import { join } from "node:path";
-import { type Database, users } from "@repo/db";
+import {
+  candles,
+  type Database,
+  positions,
+  swapIntents,
+  tokenPrices,
+  tokens,
+  trades,
+  transfers,
+  users,
+} from "@repo/db";
 import { createLogger, type Logger } from "@repo/server";
 import type { Inbox } from "./inbox";
 
@@ -66,4 +76,27 @@ export async function insertUser(db: Database, walletAddress: string): Promise<s
     throw new Error("The test user wasn't saved");
   }
   return user.id;
+}
+
+// Empties the ledger with its users, tokens and prices, in the order their links allow.
+export async function clearLedger(db: Database): Promise<void> {
+  for (const table of [
+    positions,
+    trades,
+    transfers,
+    swapIntents,
+    users,
+    candles,
+    tokenPrices,
+    tokens,
+  ]) {
+    await db.delete(table);
+  }
+}
+
+// A token we know, under a real or made-up mint. Prices are added by the test that needs them.
+export async function insertToken(db: Database, mint: string): Promise<void> {
+  await db
+    .insert(tokens)
+    .values({ mint, symbol: "TEST", name: "Test", decimals: 6, tokenProgram: "spl-token" });
 }

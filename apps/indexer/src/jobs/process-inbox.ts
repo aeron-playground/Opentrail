@@ -1,10 +1,10 @@
 import type { Logger } from "@repo/server";
 import { type Inbox, MAX_ATTEMPTS } from "../inbox";
 import { normalizeRpcTransaction } from "../ingest/normalize-rpc";
-import { recordTransaction } from "../ingest/record";
+import { type RecordResult, recordTransaction } from "../ingest/record";
 import type { Job } from "./scheduler";
 
-// Deposits should show up within a second or two of Helius delivering them.
+// Deposits and trades should show up within a second or two of Helius delivering them.
 export const PROCESS_EVERY_MS = 1_000;
 const BATCH_SIZE = 50;
 // Enough to read what went wrong; the event keeps the full transaction.
@@ -15,7 +15,7 @@ export type ProcessInboxDeps = {
   logger: Logger;
 };
 
-// Turns saved Helius deliveries into transfers, oldest first. Each event is processed in its own
+// Turns saved Helius deliveries into trades and transfers, oldest first. Each event is processed in its own
 // database transaction, so one broken event never undoes or blocks the others.
 export function processInboxJob({ inbox, logger }: ProcessInboxDeps): Job {
   return {
@@ -24,14 +24,12 @@ export function processInboxJob({ inbox, logger }: ProcessInboxDeps): Job {
     run: async () => {
       for (const event of await inbox.nextPending(BATCH_SIZE)) {
         try {
-          let deposits = 0;
+          let saved: RecordResult | undefined;
           await inbox.complete(event.id, async (tx) => {
-            ({ deposits } = await recordTransaction(tx, normalizeRpcTransaction(event.payload)));
+            saved = await recordTransaction(tx, normalizeRpcTransaction(event.payload));
           });
-          // Logged after the commit, so it never reports a deposit that was rolled back.
-          if (deposits > 0) {
-            logger.info({ signature: event.signature, deposits }, "deposits recorded");
-          }
+          // Logged after the commit, so it never reports a row that was rolled back.
+          logSaved(logger, event.signature, saved);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           const attempts = await inbox.fail(event.id, message.slice(0, MAX_ERROR_LENGTH));
@@ -45,4 +43,18 @@ export function processInboxJob({ inbox, logger }: ProcessInboxDeps): Job {
       }
     },
   };
+}
+
+function logSaved(logger: Logger, signature: string, saved: RecordResult | undefined) {
+  if (!saved) {
+    return;
+  }
+  const { trades, transfers, gaps } = saved;
+  if (trades > 0 || transfers > 0) {
+    logger.info({ signature, trades, transfers }, "ledger updated");
+  }
+  if (gaps.length > 0) {
+    // Usually a deposit that is still on its way, or that never reached us.
+    logger.warn({ signature, mints: gaps }, "more left a wallet than the ledger knew about");
+  }
 }
