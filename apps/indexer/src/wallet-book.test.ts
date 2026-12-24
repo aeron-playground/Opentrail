@@ -111,6 +111,11 @@ describe("due", () => {
     await handle.db.update(swapIntents).set({ finishedAt: ago(3 * MINUTE) });
     expect(await due()).toEqual([maya]);
 
+    // Somebody else's swap is no reason to look at this wallet.
+    const other = await insertUser(handle.db, "made-up-other");
+    await checked({}, other);
+    expect(await due()).toEqual([maya]);
+
     // One look is enough: after that, the check itself says when to look again.
     await handle.db.update(walletChecks).set({ checkedAt: ago(30_000) });
     expect(await due()).toEqual([]);

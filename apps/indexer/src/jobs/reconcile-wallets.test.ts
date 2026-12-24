@@ -276,21 +276,53 @@ describe("a lost transaction", () => {
     expect((await savedCheck()).completeToSlot).toBe(500n);
   });
 
-  test("are saved oldest first, over all accounts", async () => {
+  test("a full page that reaches back far enough is the last one", async () => {
+    const maya = await insertUser(handle.db, ME);
+    onChain({ [ME]: [deposit(1, 501)] });
+    const older = Array.from({ length: 2 * HISTORY_PAGE }, (_, i) => ({
+      signature: `older-${i}`,
+      slot: 400n,
+    }));
+    solana.history.set(ME, [...(solana.history.get(ME) ?? []), ...older]);
+    await book.save(maya, {
+      checkedAt: new Date(0),
+      nextCheckAt: new Date(0),
+      completeToSlot: 500n,
+      differsSince: null,
+    });
+    await job.run();
+    expect(solana.calls.filter((call) => call === `getHistory ${ME}`)).toHaveLength(1);
+  });
+
+  test("are saved oldest first over all accounts, each once, and marked as fetched by us", async () => {
     await insertUser(handle.db, ME);
-    const [a, b, c] = [
-      deposit(1, 10),
-      deposit(2, 20, { named: "my-usdc-account" }),
-      deposit(3, 30),
-    ];
+    // Two in one slot: the later one is listed first, like everything newer.
+    const [a, b, c, d] = [deposit(1, 10), deposit(2, 20), deposit(3, 30), deposit(4, 30)];
     onChain(
-      { [ME]: [a, c], "my-usdc-account": [a, b, c] },
+      { [ME]: [a, c, d], "my-usdc-account": [b, c] },
       { accounts: [{ address: "my-usdc-account", mint: USDC.mint }] },
     );
     await job.run();
-    expect((await inbox.nextPending(10)).map(({ signature }) => signature)).toEqual(
-      [a, b, c].map(signatureOf),
+    const inOrder = [a, b, c, d].map(signatureOf);
+    expect((await inbox.nextPending(10)).map(({ signature }) => signature)).toEqual(inOrder);
+    expect(solana.calls.filter((call) => call.startsWith("getTransaction"))).toEqual(
+      inOrder.map((signature) => `getTransaction ${signature}`),
     );
+    const events = await handle.db.select().from(webhookEvents);
+    expect(new Set(events.map(({ provider }) => provider))).toEqual(new Set(["solana"]));
+  });
+
+  test("is found when everything of a token left the wallet", async () => {
+    const maya = await insertUser(handle.db, ME);
+    const here = deposit(5, 10);
+    onChain({ [ME]: [here] });
+    await deliver(here);
+    await process();
+    // The chain says there's nothing left, so it doesn't list the token at all.
+    solana.holdings.set(ME, { slot: 1_000n });
+    await job.run();
+    expect((await savedCheck()).differsSince).toBeInstanceOf(Date);
+    expect(await book.holdings(maya, 1_000n)).toEqual(new Map([[USDC.mint, 5n]]));
   });
 
   test("long histories are read page by page, and many transactions in several runs", async () => {

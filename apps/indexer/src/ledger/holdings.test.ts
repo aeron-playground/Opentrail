@@ -115,4 +115,33 @@ describe("ledgerHoldings", () => {
     ]);
     expect(await holdings(maya)).toEqual({ "made-up-token": 30n, [USDC.mint]: -30n });
   });
+
+  test("a swap between two other tokens counts each once", async () => {
+    const maya = await insertUser(handle.db, "made-up-wallet");
+    const both = {
+      ...row(maya, "a", 1n),
+      usdValueMicro: 1n,
+      valuation: "estimated",
+      source: "external",
+    } as const;
+    await handle.db.insert(trades).values([
+      {
+        ...both,
+        side: "sell",
+        tokenMint: SOL.mint,
+        tokenAmountRaw: 3n,
+        quoteMint: "made-up-token",
+        quoteAmountRaw: 8n,
+      },
+      {
+        ...both,
+        side: "buy",
+        tokenMint: "made-up-token",
+        tokenAmountRaw: 8n,
+        quoteMint: SOL.mint,
+        quoteAmountRaw: 3n,
+      },
+    ]);
+    expect(await holdings(maya)).toEqual({ [SOL.mint]: -3n, "made-up-token": 8n });
+  });
 });

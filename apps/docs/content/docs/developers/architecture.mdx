@@ -27,4 +27,20 @@ across them.
 | `packages/server`     | Logging, request ids and error handling for the API and indexer |
 | `packages/tsconfig`   | Shared TypeScript settings                                      |
 
+## How nothing gets lost
+
+A webhook tells the indexer about each transaction of a wallet. Webhooks can get lost, and a deposit
+into a token account that already exists doesn't even have to name the wallet. So the indexer checks
+its own work:
+
+1. About once a day per wallet, it asks a Solana server what the wallet holds, and compares that with
+   what the ledger adds up to. A new wallet is checked right away, and so is one whose trade in the
+   app doesn't show up within two minutes.
+2. If both are equal, nothing is missing. That's three calls, however many tokens the wallet holds.
+3. If not, it reads the history of the wallet and of its token accounts, back to the last time both
+   were equal. What's missing goes into the same inbox as webhook deliveries.
+4. If they still differ five minutes later and no transaction is missing, it logs "the ledger differs
+   from the chain", with the user's id and the tokens. The indexer never invents a correction, so
+   that line always means there's a bug to look into.
+
 A fuller picture of how a trade moves through the system will follow as those parts are built.
