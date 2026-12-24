@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { type DbHandle, trades, transfers, webhookEvents } from "@repo/db";
 import { createTestDb } from "@repo/db/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createInbox, type Inbox, MAX_ATTEMPTS } from "../inbox";
 import { capturedLogger, clearLedger, fakeSignature, insertUser, loadFixture } from "../testing";
 import { processInboxJob } from "./process-inbox";
@@ -126,6 +126,28 @@ describe("processInboxJob", () => {
 
     expect(lines).toHaveLength(1);
     expect(JSON.stringify(lines)).not.toContain("accountKeys");
+  });
+
+  test("a save that fails names no wallet and no amount, in the log or the inbox", async () => {
+    await insertUser(handle.db, USDC_RECEIVER);
+    const payload = await loadFixture("transfer-usdc");
+    await inbox.save("helius", [{ signature: USDC_SIGNATURE, payload }]);
+    // The database refuses the row, whatever is in it.
+    await handle.db.execute(
+      sql`alter table transfers add constraint refuse_all check (amount_raw < 0) not valid`,
+    );
+    const { logger, lines } = capturedLogger();
+    try {
+      await processInboxJob({ inbox, logger }).run();
+    } finally {
+      await handle.db.execute(sql`alter table transfers drop constraint refuse_all`);
+    }
+
+    const written = JSON.stringify([lines, (await eventBySignature(USDC_SIGNATURE))?.lastError]);
+    // Still enough to know what went wrong.
+    expect(written).toContain("refuse_all");
+    expect(written).not.toContain(USDC_RECEIVER);
+    expect(written).not.toContain("50000000");
   });
 
   test("does nothing when the inbox is empty", async () => {

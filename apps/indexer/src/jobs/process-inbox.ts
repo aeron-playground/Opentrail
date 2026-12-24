@@ -1,4 +1,5 @@
 import type { Logger } from "@repo/server";
+import { DrizzleQueryError } from "drizzle-orm";
 import { type Inbox, MAX_ATTEMPTS } from "../inbox";
 import { normalizeRpcTransaction } from "../ingest/normalize-rpc";
 import { type RecordResult, recordTransaction } from "../ingest/record";
@@ -31,9 +32,10 @@ export function processInboxJob({ inbox, logger }: ProcessInboxDeps): Job {
           // Logged after the commit, so it never reports a row that was rolled back.
           logSaved(logger, event.signature, saved);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const reason = withoutValues(error);
+          const message = reason instanceof Error ? reason.message : String(reason);
           const attempts = await inbox.fail(event.id, message.slice(0, MAX_ERROR_LENGTH));
-          const details = { err: error, eventId: event.id, signature: event.signature, attempts };
+          const details = { err: reason, eventId: event.id, signature: event.signature, attempts };
           if (attempts >= MAX_ATTEMPTS) {
             logger.error(details, "webhook event set aside after failing too often");
           } else {
@@ -57,4 +59,9 @@ function logSaved(logger: Logger, signature: string, saved: RecordResult | undef
     // Usually a deposit that is still on its way, or that never reached us.
     logger.warn({ signature, mints: gaps }, "more left a wallet than the ledger knew about");
   }
+}
+
+// A failed query lists every value it had, wallets and amounts too. What Postgres said is enough.
+function withoutValues(error: unknown): unknown {
+  return error instanceof DrizzleQueryError ? (error.cause ?? new Error("A query failed")) : error;
 }

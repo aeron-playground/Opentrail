@@ -182,6 +182,35 @@ describe("recordTransaction", () => {
     ]);
   });
 
+  test("a trade made in the app is never doubted, whatever a price says", async () => {
+    const buyer = await insertUser(handle.db, BUYER);
+    // As if the price source was wrong: 9.965 tokens for $2.77 would be worth $9,965.
+    await priceOnTheDay(MEW, "1000");
+    const normalized = await fixture("buy-with-usdc");
+
+    await save({ ...normalized, signature: "made-up-outside" });
+    expect(await handle.db.$count(trades)).toBe(0);
+
+    await handle.db.insert(swapIntents).values({
+      userId: buyer,
+      side: "buy",
+      inputMint: USDC.mint,
+      outputMint: MEW,
+      inAmountRaw: 2_768_845n,
+      expectedOutRaw: 1n,
+      minOutRaw: 1n,
+      provider: "jupiter",
+      messageHash: "0".repeat(64),
+      lastValidBlockHeight: 1n,
+      signature: normalized.signature,
+      expiresAt: new Date(0),
+    });
+    await save(normalized);
+    expect(await handle.db.select().from(trades)).toMatchObject([
+      { source: "app", side: "buy", usdValueMicro: 2_768_845n },
+    ]);
+  });
+
   test("the same trade made outside the app says so", async () => {
     await insertUser(handle.db, BUYER);
     await record("buy-with-usdc");
@@ -446,6 +475,31 @@ describe("transactions that arrive in any order", () => {
       quantityRaw: 5_000_000n,
       realizedPnlMicro: 3_000_000n,
     });
+  });
+
+  test("tokens that came in without a known price are no profit when sold", async () => {
+    await insertUser(handle.db, ME);
+    await save(deposit);
+    await save(change(3, -10_000_000n, 12_000_000n));
+    expect(await ledger()).toMatchObject({ quantityRaw: 0n, realizedPnlMicro: 0n, results: [0n] });
+  });
+
+  test("money taken back from another app with a small tip is no profit", async () => {
+    await insertUser(handle.db, ME);
+    await priceOnTheDay(SOL.mint, "190");
+    const back = change(5, 0n, 1_000_000_000n);
+    await save({
+      ...back,
+      solDeltas: [{ owner: ME, deltaLamports: -100_000n, exact: true }],
+    });
+
+    expect(await handle.db.$count(trades)).toBe(0);
+    const rows = await handle.db.select().from(transfers).orderBy(asc(transfers.direction));
+    expect(rows).toMatchObject([
+      { kind: "deposit", mint: USDC.mint, usdValueMicro: 1_000_000_000n },
+      { kind: "other", mint: SOL.mint, usdValueMicro: 19_000n },
+    ]);
+    expect(await ledger()).toMatchObject({ tokenMint: SOL.mint, realizedPnlMicro: 0n });
   });
 
   test("two workers at once don't lose each other's rows", async () => {
