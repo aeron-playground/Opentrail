@@ -20,7 +20,7 @@ unrealized(position, 6, "0.70"); // 1_000_000n: $1.00
 - Tokens that arrive count at their value on arrival; tokens that leave take their share of the cost.
 - Selling or sending more than the position holds throws `InsufficientQuantityError`.
 - `replay(events)` rebuilds a position in chain order, whatever order the events arrived in.
-- `walk(events)` does the same for real wallets: it shows every step, and tokens that leave without
-  ever arriving count as arrived just before, at the sale price.
+- `walk(events)` does the same for real wallets, and shows every step. Tokens that never arrived, or
+  arrived with an unknown value (`null`), count at the price they are sold for.
 
 The method is explained on the docs site under "How it works → How PnL is calculated".

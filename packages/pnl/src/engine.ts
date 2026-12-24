@@ -119,7 +119,8 @@ export type LedgerEvent = ChainOrder &
   (
     | { kind: "buy"; quantity: bigint; cost: bigint }
     | { kind: "sell"; quantity: bigint; proceeds: bigint }
-    | { kind: "transfer_in"; quantity: bigint; value: bigint }
+    // `value` is null when nobody knows what the tokens were worth.
+    | { kind: "transfer_in"; quantity: bigint; value: bigint | null }
     | { kind: "transfer_out"; quantity: bigint }
   );
 
@@ -158,7 +159,7 @@ export function applyEvent(position: Position, event: LedgerEvent): Position {
     case "sell":
       return applySell(position, event);
     case "transfer_in":
-      return applyTransferIn(position, event);
+      return applyTransferIn(position, { quantity: event.quantity, value: event.value ?? 0n });
     case "transfer_out":
       return applyTransferOut(position, event);
   }
@@ -177,26 +178,38 @@ export type Step<E extends LedgerEvent = LedgerEvent> = {
   missing: bigint;
 };
 
-// Missing tokens count as arrived just before, at the sale price: no false profit, no false loss.
-function addMissing(position: Position, event: LedgerEvent, missing: bigint): Position {
-  const value = event.kind === "sell" ? mulDiv(event.proceeds, missing, event.quantity) : 0n;
-  return applyTransferIn(position, { quantity: missing, value });
+// The part of a sale that brought in tokens of unknown cost: neither a gain nor a loss.
+function withoutUnpriced(event: LedgerEvent, unpriced: bigint, held: bigint): LedgerEvent {
+  if (event.kind !== "sell" || unpriced === 0n) {
+    return event;
+  }
+  return { ...event, proceeds: event.proceeds - mulDiv(event.proceeds, unpriced, held) };
 }
 
 /**
- * Like replay, but it never refuses a history with gaps, and it shows every step. Use it for real
- * wallets, where a deposit can be unknown or still on its way.
+ * Like replay, but for real wallets, and it shows every step. It never refuses a history with
+ * gaps: tokens that leave without ever arriving, or that arrived with an unknown value, count as
+ * bought at the price they are sold for.
  */
 export function walk<E extends LedgerEvent>(
   events: readonly E[],
 ): { steps: Step<E>[]; position: Position } {
   let position = EMPTY_POSITION;
+  // How many of the tokens held have an unknown cost. Selling takes its share of them along.
+  let unpriced = 0n;
   const steps = [...events].sort(compareChainOrder).map((event) => {
     const before = position;
-    const short = comesIn(event) ? 0n : event.quantity - before.quantity;
+    if (comesIn(event)) {
+      position = applyEvent(before, event);
+      unpriced += event.kind === "transfer_in" && event.value === null ? event.quantity : 0n;
+      return { event, before, after: position, missing: 0n };
+    }
+    const short = event.quantity - before.quantity;
     const missing = short > 0n ? short : 0n;
-    const covered = missing > 0n ? addMissing(before, event, missing) : before;
-    position = applyEvent(covered, event);
+    const held = { ...before, quantity: before.quantity + missing };
+    unpriced += missing;
+    position = applyEvent(held, withoutUnpriced(event, unpriced, held.quantity));
+    unpriced -= mulDiv(unpriced, event.quantity, held.quantity);
     return { event, before, after: position, missing };
   });
   return { steps, position };
