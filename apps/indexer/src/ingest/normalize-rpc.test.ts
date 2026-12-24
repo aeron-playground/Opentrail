@@ -194,6 +194,20 @@ describe("normalizeRpcTransaction", () => {
     expect(tx.rentDeltas).toEqual([]);
   });
 
+  test("counts no rent when it only moved from a closed account to a new one", () => {
+    const tx = normalizeRpcTransaction(
+      rpcTransaction({
+        meta: {
+          preBalances: [30, 0],
+          postBalances: [0, 30],
+          preTokenBalances: [tokenBalance(0, "made-up-owner", "1")],
+          postTokenBalances: [tokenBalance(1, "made-up-owner", "1")],
+        },
+      }),
+    );
+    expect(tx.rentDeltas).toEqual([]);
+  });
+
   test("flags rent read from a balance too large to hold exactly", () => {
     const tx = normalizeRpcTransaction(
       rpcTransaction({

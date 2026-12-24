@@ -212,6 +212,28 @@ describe("classify on made-up cases", () => {
       expected: [transfer("in", "deposit", sol(1_000n), OTHER)],
     },
     {
+      name: "the sender is named, not the relayer that only paid the network fee",
+      tx: madeUp({
+        sol: [
+          [ME, 70n],
+          ["made-up-third", -70n],
+          [OTHER, -5_000n],
+        ],
+      }),
+      expected: [transfer("in", "deposit", sol(70n), "made-up-third")],
+    },
+    {
+      name: "SOL that comes in while some gets unwrapped: we aren't our own sender",
+      tx: madeUp({
+        tokens: [[ME, SOL.mint, -300n]],
+        sol: [
+          [ME, 700n],
+          [OTHER, -5_400n],
+        ],
+      }),
+      expected: [transfer("in", "deposit", sol(400n), OTHER)],
+    },
+    {
       name: "no sender is named when several accounts sent the same token",
       tx: madeUp({
         tokens: [
@@ -307,6 +329,18 @@ describe("classify on made-up cases", () => {
       expected: [transfer("out", "withdrawal", sol(100n), OTHER)],
     },
     {
+      name: "rent that someone else got back doesn't make ours smaller",
+      tx: madeUp({
+        payer: ME,
+        sol: [[ME, -RENT - 5_000n]],
+        rent: [
+          [ME, RENT],
+          [OTHER, -RENT],
+        ],
+      }),
+      expected: [networkFee(5_000n), transfer("out", "rent", sol(RENT))],
+    },
+    {
       name: "more rent than SOL that left: only what left is ours",
       tx: madeUp({ sol: [[ME, -100n]], rent: [[ME, RENT]] }),
       expected: [transfer("out", "rent", sol(100n))],
@@ -323,6 +357,7 @@ describe("classify on made-up cases", () => {
           [ME, USDC.mint, -10n],
           [ME, A, 5n],
           [ME, B, 6n],
+          [OTHER, USDC.mint, 10n],
         ],
         sol: [[ME, -3n]],
       }),
