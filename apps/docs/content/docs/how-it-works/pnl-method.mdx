@@ -16,8 +16,9 @@ average price, and each sale is measured against it.
   tokens is never a gain or a loss by itself.
 - **Tokens you send** to another wallet take their share of the cost with them, and realize
   nothing.
-- **Tokens we never saw arrive** count as if you got them at the price you sold them for. So they
-  are neither a gain nor a loss, until the missing transfer shows up and the result is corrected.
+- **Tokens of unknown cost** count as if you got them at the price you sold them for, so they're
+  neither a gain nor a loss. That happens when we never saw them arrive, or don't know what they were
+  worth then. If a missing transfer shows up later, the result is corrected.
 - **Unrealized** is what the tokens you still hold are worth at today's price, minus what they
   cost.
 
@@ -43,7 +44,8 @@ dollar, and a half rounds up.
 
 How many tokens you hold comes from the blockchain itself. Your cost and results come from your
 trades and transfers, applied in the order they happened on-chain. A transaction that shows up late
-gives the same result as if it had arrived on time.
+is put in its place, and every later result is worked out again. Only the price of tokens you
+received can differ a little then, because we look it up afterwards.
 
 The method is open source, in
 [`packages/pnl`](https://github.com/aeron-playground/Opentrail/tree/main/packages/pnl), under the
