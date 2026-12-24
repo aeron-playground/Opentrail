@@ -118,8 +118,10 @@ describe("getHoldings", () => {
       account("two", USDC.mint, "7"),
       account("wrapped", SOL.mint, "3"),
     ]);
-    const { amounts } = await solana.getHoldings(WALLET);
+    const { slot, amounts } = await solana.getHoldings(WALLET);
     expect(Object.fromEntries(amounts)).toEqual({ [USDC.mint]: 17n, [SOL.mint]: 8n });
+    // One of the token answers was older than the balance.
+    expect(slot).toBe(10n);
   });
 
   test("an empty wallet holds nothing", async () => {
@@ -152,7 +154,7 @@ describe("getHistory", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "getSignaturesForAddress",
-        params: [WALLET, { limit: HISTORY_PAGE, commitment: "confirmed" }],
+        params: [WALLET, { limit: 1_000, commitment: "confirmed" }],
       } as Asked,
     ]);
   });
