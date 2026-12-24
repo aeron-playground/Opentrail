@@ -52,7 +52,13 @@ async function trade(slot: number, side: "buy" | "sell", amount: bigint, value: 
   await handle.db.insert(trades).values(row);
 }
 
-async function moved(slot: number, direction: "in" | "out", amount: bigint, value: bigint | null) {
+async function moved(
+  slot: number,
+  direction: "in" | "out",
+  amount: bigint,
+  value: bigint | null,
+  mint = MINT,
+) {
   const row: NewTransfer = {
     userId,
     walletAddress: "made-up-wallet",
@@ -60,7 +66,7 @@ async function moved(slot: number, direction: "in" | "out", amount: bigint, valu
     slot: BigInt(slot),
     blockTime: at(slot),
     direction,
-    mint: MINT,
+    mint,
     amountRaw: amount,
     kind: direction === "in" ? "deposit" : "withdrawal",
     usdValueMicro: value,
@@ -184,6 +190,7 @@ describe("rebuildPosition", () => {
   test("only counts rows of this person and this token", async () => {
     await trade(1, "buy", 10n, 100n);
     await trade(2, "buy", 10n, 100n, { tokenMint: "another-mint" });
+    await moved(2, "in", 10n, 100n, "another-mint");
     const mine = userId;
     userId = await insertUser(handle.db, "another-wallet");
     await trade(3, "buy", 10n, 100n);
@@ -195,13 +202,22 @@ describe("rebuildPosition", () => {
     ]);
   });
 
-  test("a position without any rows behind it goes away", async () => {
+  test("a position without any rows behind it goes away, and only that one", async () => {
     await trade(1, "buy", 10n, 100n);
     await rebuild();
     await handle.db.delete(trades);
+    const values = { quantityRaw: 1n, costBasisMicro: 0n, realizedPnlMicro: 0n };
+    const other = { ...values, firstAcquiredAt: at(1), tokenMint: "another-mint" };
+    const someone = await insertUser(handle.db, "another-wallet");
+    await handle.db.insert(positions).values([
+      { ...other, userId },
+      { ...other, userId: someone, tokenMint: MINT },
+    ]);
 
     expect(await rebuild()).toEqual({ changed: true, gaps: [] });
-    expect(await saved()).toBeUndefined();
     expect(await rebuild()).toEqual({ changed: false, gaps: [] });
+    const left = await handle.db.select().from(positions);
+    expect(left).toHaveLength(2);
+    expect(left).not.toContainEqual(expect.objectContaining({ userId, tokenMint: MINT }));
   });
 });
