@@ -7,6 +7,7 @@ import { type IndexerEnv, readIndexerEnv } from "./env";
 import { createInbox } from "./inbox";
 import { cleanupJob } from "./jobs/cleanup";
 import { processInboxJob } from "./jobs/process-inbox";
+import { reconcileWalletsJob } from "./jobs/reconcile-wallets";
 import { CANDLES_EVERY_MS, refreshCandlesJob } from "./jobs/refresh-candles";
 import { refreshPoolsJob } from "./jobs/refresh-pools";
 import { refreshPricesJob } from "./jobs/refresh-prices";
@@ -18,7 +19,9 @@ import { createGeckoTerminal } from "./providers/geckoterminal/geckoterminal";
 import { createHeliusWebhooks } from "./providers/helius/helius";
 import { createJupiterPrices, createJupiterTokens } from "./providers/jupiter/jupiter";
 import { createSolanaMints } from "./providers/solana/solana";
+import { createSolanaWallets } from "./providers/solana/wallets";
 import { createSafetyBook } from "./safety-book";
+import { createWalletBook } from "./wallet-book";
 import { createWatchList } from "./watch-list";
 
 let env: IndexerEnv;
@@ -58,6 +61,13 @@ const jobs: Job[] = [
     safetyBook: createSafetyBook(database.db),
     jupiter: createJupiterTokens(jupiterOptions),
     solana: createSolanaMints({ rpcUrl: env.SOLANA_RPC_URL }),
+    logger,
+  }),
+  reconcileWalletsJob({
+    walletBook: createWalletBook(database.db),
+    inbox,
+    // At most 4 calls a second: Helius' free plan allows 10, and the API needs some too.
+    solana: createSolanaWallets({ rpcUrl: env.SOLANA_RPC_URL, rateLimit: createRateLimit(250) }),
     logger,
   }),
 ];
