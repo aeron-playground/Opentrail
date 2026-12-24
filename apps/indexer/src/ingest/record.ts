@@ -3,7 +3,7 @@
 import { BALANCE_CHANGED_CHANNEL, type Transaction, transfers, users } from "@repo/db";
 import { USDC } from "@repo/solana";
 import { inArray, sql } from "drizzle-orm";
-import { findDeposits } from "./classify";
+import { classify, type Movement } from "./classify";
 import type { NormalizedTx } from "./normalize-rpc";
 
 export type RecordResult = {
@@ -27,20 +27,21 @@ export async function recordTransaction(
     .from(users)
     .where(inArray(users.walletAddress, [...wallets]));
 
+  // Only deposits are saved so far; trades, fees and withdrawals come next.
   const rows = ours.flatMap((user) =>
-    findDeposits(normalized, new Set([user.walletAddress])).map((deposit) => ({
+    depositsIn(classify(normalized, user.walletAddress)).map(({ asset, counterparty }) => ({
       userId: user.id,
       walletAddress: user.walletAddress,
       signature: normalized.signature,
       slot: normalized.slot,
       blockTime: normalized.blockTime,
       direction: "in" as const,
-      mint: deposit.mint,
-      amountRaw: deposit.amountRaw,
-      counterparty: deposit.counterparty,
+      mint: asset.mint,
+      amountRaw: asset.amountRaw,
+      counterparty,
       kind: "deposit" as const,
       // USDC's raw unit is exactly one micro-USDC. Other tokens need a price, which comes later.
-      usdValueMicro: deposit.mint === USDC.mint ? deposit.amountRaw : null,
+      usdValueMicro: asset.mint === USDC.mint ? asset.amountRaw : null,
     })),
   );
   const saved =
@@ -58,4 +59,10 @@ export async function recordTransaction(
     await tx.execute(sql`select pg_notify(${BALANCE_CHANGED_CHANNEL}, ${user.id})`);
   }
   return { deposits: saved.length, usersNotified: ours.length };
+}
+
+function depositsIn(movements: Movement[]) {
+  return movements.flatMap((movement) =>
+    movement.type === "transfer" && movement.kind === "deposit" ? [movement] : [],
+  );
 }

@@ -130,6 +130,96 @@ describe("normalizeRpcTransaction", () => {
     expect(tx.solDeltas[0]?.exact).toBe(false);
   });
 
+  test("reads the place in the block, as Solana names it and as Helius does", () => {
+    const tx = rpcTransaction();
+    expect(normalizeRpcTransaction({ ...tx, transactionIndex: 12 }).indexInBlock).toBe(12);
+    expect(normalizeRpcTransaction({ ...tx, indexWithinBlock: 0 }).indexInBlock).toBe(0);
+    expect(normalizeRpcTransaction(tx).indexInBlock).toBeNull();
+  });
+
+  test("reads the rent a real swap put into a new token account", async () => {
+    const tx = normalizeRpcTransaction(await loadFixture("buy-opens-account"));
+    expect(tx.indexInBlock).toBe(311);
+    expect(tx.rentDeltas).toContainEqual({
+      owner: "5Hk1De5WY2Z1nCAbN2BfGELwTkE7uDbSUhTRzSjMBuh1",
+      deltaLamports: 767_350n,
+      exact: true,
+    });
+  });
+
+  const wrapped = (accountIndex: number, owner: string, amount: string) => ({
+    ...tokenBalance(accountIndex, owner, amount),
+    mint: SOL.mint,
+  });
+
+  test("adds up rent per owner, without the SOL that is wrapped inside an account", () => {
+    const tx = normalizeRpcTransaction(
+      rpcTransaction({
+        accountKeys: [
+          "made-up-payer",
+          "made-up-usdc",
+          "made-up-wsol",
+          "made-up-closed",
+          "made-up-b",
+        ],
+        meta: {
+          preBalances: [100, 0, 0, 40, 0],
+          postBalances: [95, 30, 1030, 0, 30],
+          preTokenBalances: [tokenBalance(3, "made-up-owner-b", "7")],
+          postTokenBalances: [
+            tokenBalance(1, "made-up-owner-a", "0"),
+            wrapped(2, "made-up-owner-a", "1000"),
+            tokenBalance(4, "made-up-owner-b", "7"),
+          ],
+        },
+      }),
+    );
+    expect(tx.rentDeltas).toEqual([
+      { owner: "made-up-owner-b", deltaLamports: -10n, exact: true },
+      { owner: "made-up-owner-a", deltaLamports: 60n, exact: true },
+    ]);
+  });
+
+  test("counts no rent for an account that was there before and after", () => {
+    const tx = normalizeRpcTransaction(
+      rpcTransaction({
+        meta: {
+          preBalances: [100, 30],
+          postBalances: [75, 50],
+          preTokenBalances: [tokenBalance(1, "made-up-owner", "1")],
+          postTokenBalances: [tokenBalance(1, "made-up-owner", "2")],
+        },
+      }),
+    );
+    expect(tx.rentDeltas).toEqual([]);
+  });
+
+  test("counts no rent when it only moved from a closed account to a new one", () => {
+    const tx = normalizeRpcTransaction(
+      rpcTransaction({
+        meta: {
+          preBalances: [30, 0],
+          postBalances: [0, 30],
+          preTokenBalances: [tokenBalance(0, "made-up-owner", "1")],
+          postTokenBalances: [tokenBalance(1, "made-up-owner", "1")],
+        },
+      }),
+    );
+    expect(tx.rentDeltas).toEqual([]);
+  });
+
+  test("flags rent read from a balance too large to hold exactly", () => {
+    const tx = normalizeRpcTransaction(
+      rpcTransaction({
+        meta: {
+          postBalances: [95, 2 ** 53 + 2],
+          postTokenBalances: [tokenBalance(1, "made-up-owner", "1")],
+        },
+      }),
+    );
+    expect(tx.rentDeltas[0]?.exact).toBe(false);
+  });
+
   test("skips token balances without an owner", () => {
     const tx = normalizeRpcTransaction(
       rpcTransaction({ meta: { postTokenBalances: [tokenBalance(1, undefined, "5")] } }),
