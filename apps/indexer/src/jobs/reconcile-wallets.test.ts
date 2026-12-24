@@ -528,6 +528,28 @@ describe("when something fails", () => {
   });
 });
 
+test("after half a minute a run takes no new wallet, so a restart isn't held up", async () => {
+  for (const wallet of ["a", "b", "c"]) await insertUser(handle.db, wallet);
+  let time = 0;
+  const slow = reconcileWalletsJob({
+    walletBook: book,
+    inbox,
+    solana,
+    logger: log.logger,
+    now: () => time,
+  });
+  // Every call takes 15 seconds, and none fails.
+  solana.failWhen(() => {
+    time += 15_000;
+    return false;
+  });
+  await slow.run();
+  expect(solana.calls).toEqual(["getHoldings a", "getHoldings b"]);
+  await slow.run();
+  expect(solana.calls).toHaveLength(3);
+  expect(await handle.db.$count(walletChecks)).toBe(3);
+});
+
 test("one run takes a limited number of wallets", async () => {
   for (let i = 0; i <= WALLETS_PER_RUN; i++) await insertUser(handle.db, `made-up-${i}`);
   await job.run();

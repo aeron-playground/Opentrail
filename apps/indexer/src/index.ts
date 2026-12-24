@@ -18,6 +18,7 @@ import { createPriceBook } from "./price-book";
 import { createGeckoTerminal } from "./providers/geckoterminal/geckoterminal";
 import { createHeliusWebhooks } from "./providers/helius/helius";
 import { createJupiterPrices, createJupiterTokens } from "./providers/jupiter/jupiter";
+import { solanaCallGapMs } from "./providers/solana/call";
 import { createSolanaMints } from "./providers/solana/solana";
 import { createSolanaWallets } from "./providers/solana/wallets";
 import { createSafetyBook } from "./safety-book";
@@ -66,8 +67,10 @@ const jobs: Job[] = [
   reconcileWalletsJob({
     walletBook: createWalletBook(database.db),
     inbox,
-    // At most 4 calls a second: Helius' free plan allows 10, and the API needs some too.
-    solana: createSolanaWallets({ rpcUrl: env.SOLANA_RPC_URL, rateLimit: createRateLimit(250) }),
+    solana: createSolanaWallets({
+      rpcUrl: env.SOLANA_RPC_URL,
+      rateLimit: createRateLimit(solanaCallGapMs(env.SOLANA_RPC_URL)),
+    }),
     logger,
   }),
 ];

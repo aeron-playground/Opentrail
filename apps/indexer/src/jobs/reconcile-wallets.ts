@@ -8,8 +8,9 @@ import type { DueWallet, WalletBook } from "../wallet-book";
 import type { Job } from "./scheduler";
 
 export const RECONCILE_EVERY_MS = 30_000;
-// A wallet where nothing is missing costs three calls, so a run stays short.
 export const WALLETS_PER_RUN = 20;
+// The indexer finishes a run before it stops, so after this long no other wallet is started.
+const RUN_FOR_MS = 30_000;
 // Per wallet and check, so one that's flooded with transactions leaves calls for the others.
 export const MAX_FETCHED = 100;
 export const MAX_HISTORY_PAGES = 10;
@@ -107,9 +108,11 @@ export function reconcileWalletsJob({
     everyMs: RECONCILE_EVERY_MS,
     run: async () => {
       for (const [userId, until] of onBreak) if (until <= now()) onBreak.delete(userId);
+      const startedAt = now();
       let failures = 0;
       const due = await walletBook.due({ limit: WALLETS_PER_RUN, skip: [...onBreak.keys()] });
       for (const wallet of due) {
+        if (now() - startedAt >= RUN_FOR_MS) return;
         try {
           await check(wallet);
           failures = 0;
