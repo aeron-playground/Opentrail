@@ -65,6 +65,7 @@ describe("recordTransaction", () => {
         signature:
           "3AeyuLVPMr53xVWnf1jLsnFCCAtRTUBCtF9yQMAK5iTTxBXZAXeg345HnGutQs6asRs7d1d9BaQrjnsH71ZAUrs4",
         slot: 450_787_941n,
+        indexInBlock: null,
         blockTime: new Date(1_790_456_075_000),
         direction: "in",
         mint: USDC.mint,

@@ -12,7 +12,9 @@ export {
   marketValue,
   type Position,
   replay,
+  type Step,
   unrealized,
+  walk,
 } from "./engine";
 export {
   compareDecimals,
