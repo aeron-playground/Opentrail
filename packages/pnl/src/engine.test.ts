@@ -384,6 +384,62 @@ describe("walk", () => {
     expect(position).toEqual(EMPTY_POSITION);
   });
 
+  // 100 tokens arrived and we don't know what they were worth.
+  const unpriced = { kind: "transfer_in", quantity: 100n, value: null } as const;
+
+  test("tokens that arrived with an unknown value are neither a gain nor a loss when sold", () => {
+    const { steps, position } = walk([
+      { ...unpriced, slot: 1, signature: "a" },
+      { kind: "sell", quantity: 25n, proceeds: 1_000n, slot: 2, signature: "b" },
+      { kind: "sell", quantity: 75n, proceeds: 9_000n, slot: 3, signature: "c" },
+    ]);
+    expect(steps.map((step) => step.after.realized)).toEqual([0n, 0n, 0n]);
+    expect(steps.map((step) => step.missing)).toEqual([0n, 0n, 0n]);
+    expect(position).toEqual(EMPTY_POSITION);
+  });
+
+  test("next to bought tokens, only the bought share of a sale makes a result", () => {
+    // Half of the tokens cost $3 and half are unknown, so half of the $5 counts against $1.50.
+    const { steps } = walk([
+      { kind: "buy", quantity: 100n, cost: 3_000_000n, slot: 1, signature: "a" },
+      { ...unpriced, slot: 2, signature: "b" },
+      { kind: "sell", quantity: 100n, proceeds: 5_000_000n, slot: 3, signature: "c" },
+    ]);
+    expect(steps[2]?.after).toEqual({
+      quantity: 100n,
+      costBasis: 1_500_000n,
+      realized: 1_000_000n,
+    });
+  });
+
+  test("sending tokens away takes the unknown ones along in the same share", () => {
+    const { position } = walk([
+      { kind: "buy", quantity: 100n, cost: 3_000_000n, slot: 1, signature: "a" },
+      { ...unpriced, slot: 2, signature: "b" },
+      { kind: "transfer_out", quantity: 100n, slot: 3, signature: "c" },
+      { kind: "sell", quantity: 100n, proceeds: 5_000_000n, slot: 4, signature: "d" },
+    ]);
+    expect(position).toEqual({ quantity: 0n, costBasis: 0n, realized: 1_000_000n });
+  });
+
+  test("once all of them are gone, later tokens count as usual", () => {
+    const { position } = walk([
+      { ...unpriced, slot: 1, signature: "a" },
+      { kind: "sell", quantity: 100n, proceeds: 5_000n, slot: 2, signature: "b" },
+      { kind: "buy", quantity: 10n, cost: 1_000n, slot: 3, signature: "c" },
+      { kind: "sell", quantity: 10n, proceeds: 1_700n, slot: 4, signature: "d" },
+    ]);
+    expect(position.realized).toBe(700n);
+  });
+
+  test("tokens known to be worth nothing are a full gain when sold", () => {
+    const { position } = walk([
+      { ...unpriced, value: 0n, slot: 1, signature: "a" },
+      { kind: "sell", quantity: 100n, proceeds: 5_000n, slot: 2, signature: "b" },
+    ]);
+    expect(position.realized).toBe(5_000n);
+  });
+
   test("a buy and a sale of all of it in one block leave no gap", () => {
     const { steps } = walk([
       { kind: "sell", quantity: 10n, proceeds: 90n, slot: 5, signature: "a" },
@@ -403,7 +459,9 @@ describe("walk", () => {
       { kind: "transfer_out", quantity: 9n, slot: 5, indexInBlock: 3, signature: "c" },
       { kind: "transfer_out", quantity: 4n, slot: 5, indexInBlock: 3, signature: "c" },
       { kind: "sell", quantity: 11n, proceeds: 71n, slot: 5, indexInBlock: 3, signature: "c" },
-      { kind: "transfer_out", quantity: 90n, slot: 6, signature: "d" },
+      { kind: "transfer_in", quantity: 21n, value: null, slot: 5, signature: "n" },
+      { kind: "transfer_out", quantity: 40n, slot: 6, signature: "d" },
+      { kind: "sell", quantity: 50n, proceeds: 777n, slot: 6, signature: "f" },
       { kind: "buy", quantity: 13n, cost: 131n, slot: 7, signature: "e" },
     ];
     const expected = walk(events);

@@ -19,9 +19,20 @@ export type Movement =
       counterparty: string | null;
     };
 
-type Change = { mint: string; decimals: number; delta: bigint };
+/** What an amount was worth in micro-USDC at the time, or null when we don't know. */
+export type Worth = (asset: Asset) => bigint | null;
 
-export function classify(tx: NormalizedTx, wallet: string): Movement[] {
+type Change = { mint: string; decimals: number; delta: bigint };
+type Swap = { sold: Change; bought: Change };
+
+// Even a terrible trade keeps a tenth of its value. A tip or a refund is far smaller than that.
+const MAX_VALUE_RATIO = 10n;
+
+/**
+ * `worth` tells a price from a tip. Without it, or for a token without a price, one token out and
+ * one token in always counts as a trade.
+ */
+export function classify(tx: NormalizedTx, wallet: string, worth: Worth = () => null): Movement[] {
   const fee = tx.feePayer === wallet ? tx.networkFeeLamports : 0n;
   const paidFee = solMoved(-fee, "network_fee");
   // A failed transaction changes nothing else, but its fee is gone.
@@ -31,29 +42,56 @@ export function classify(tx: NormalizedTx, wallet: string): Movement[] {
   const solChange = lamportsOf(tx, tx.solDeltas, wallet) + fee;
   const rent = rentPaid(tx, wallet, solChange);
   const changes = changesOf(tx, wallet, solChange + rent);
-  return [...paidFee, ...solMoved(-rent, "rent"), ...readChanges(tx, wallet, changes)];
+  return [...paidFee, ...solMoved(-rent, "rent"), ...readChanges(tx, wallet, changes, worth)];
 }
 
 // What moved, once fees and rent are out of the way.
-function readChanges(tx: NormalizedTx, wallet: string, changes: Change[]): Movement[] {
-  const tokens = changes.filter((change) => change.mint !== SOL.mint);
-  const swapped = tokens.some(({ delta }) => delta > 0n) && tokens.some(({ delta }) => delta < 0n);
-  // SOL next to a swap between two other tokens is a tip or a refund, not part of the price.
-  const beside = swapped ? changes.filter((change) => change.mint === SOL.mint) : [];
-  const main = swapped ? tokens : changes;
-  return [
-    ...beside.flatMap(({ delta }) => solMoved(delta, "other")),
-    ...(tradesIn(main) ?? transfersIn(tx, wallet, main)),
-  ];
+function readChanges(
+  tx: NormalizedTx,
+  wallet: string,
+  changes: Change[],
+  worth: Worth,
+): Movement[] {
+  const swap = findSwap(changes, worth);
+  if (!swap) {
+    const oneWay = new Set(changes.map(({ delta }) => delta > 0n)).size === 1;
+    return changes.map((change) => transferOf(tx, wallet, change, oneWay));
+  }
+  const [sold, bought] = [worth(assetOf(swap.sold)), worth(assetOf(swap.bought))];
+  if (farApart(sold, bought)) {
+    // Not a price but a tip or a refund, next to money that only came in or only went out.
+    const main = (sold ?? 0n) > (bought ?? 0n) ? swap.sold : swap.bought;
+    return changes.map((change) => transferOf(tx, wallet, change, change === main));
+  }
+  const beside = changes.filter((change) => change !== swap.sold && change !== swap.bought);
+  return [...beside.map((change) => transferOf(tx, wallet, change, false)), ...tradesOf(swap)];
 }
 
-// One token out and one token in is a trade. Anything else can't be priced.
-function tradesIn(changes: Change[]): Movement[] | null {
-  const [sold, ...moreSold] = changes.filter(({ delta }) => delta < 0n).map(assetOf);
-  const [bought, ...moreBought] = changes.filter(({ delta }) => delta > 0n).map(assetOf);
-  if (!sold || !bought || moreSold.length > 0 || moreBought.length > 0) {
-    return null;
+const farApart = (a: bigint | null, b: bigint | null) =>
+  a !== null && b !== null && (a > b * MAX_VALUE_RATIO || b > a * MAX_VALUE_RATIO);
+
+// One token out and one in. Next to those, SOL is a tip or a refund, unless it's the bigger part.
+function findSwap(changes: Change[], worth: Worth): Swap | null {
+  const sol = changes.find((change) => change.mint === SOL.mint);
+  const swap = pairOf(changes.filter((change) => change !== sol));
+  if (!swap || !sol) {
+    return swap ?? pairOf(changes);
   }
+  const side = sol.delta < 0n ? "sold" : "bought";
+  const [solWorth, otherWorth] = [worth(assetOf(sol)), worth(assetOf(swap[side]))];
+  const solIsBigger = solWorth !== null && otherWorth !== null && solWorth > otherWorth;
+  return solIsBigger ? { ...swap, [side]: sol } : swap;
+}
+
+function pairOf(changes: Change[]): Swap | null {
+  const [sold, ...moreSold] = changes.filter(({ delta }) => delta < 0n);
+  const [bought, ...moreBought] = changes.filter(({ delta }) => delta > 0n);
+  const isPair = sold && bought && moreSold.length === 0 && moreBought.length === 0;
+  return isPair ? { sold, bought } : null;
+}
+
+function tradesOf(swap: Swap): Movement[] {
+  const [sold, bought] = [assetOf(swap.sold), assetOf(swap.bought)];
   const sale: Movement = { type: "trade", side: "sell", token: sold, quote: bought };
   const buy: Movement = { type: "trade", side: "buy", token: bought, quote: sold };
   if (sold.mint === USDC.mint) {
@@ -62,20 +100,17 @@ function tradesIn(changes: Change[]): Movement[] | null {
   return bought.mint === USDC.mint ? [sale] : [sale, buy];
 }
 
-function transfersIn(tx: NormalizedTx, wallet: string, changes: Change[]): Movement[] {
-  const cameIn = changes.some(({ delta }) => delta > 0n);
-  const wentOut = changes.some(({ delta }) => delta < 0n);
-  return changes.map((change) => {
-    const mixed = cameIn && wentOut;
-    const direction = change.delta > 0n ? "in" : "out";
-    return {
-      type: "transfer",
-      direction,
-      kind: mixed ? "other" : direction === "in" ? "deposit" : "withdrawal",
-      asset: assetOf(change),
-      counterparty: mixed ? null : otherSideOf(tx, wallet, change),
-    };
-  });
+// Money that only came in is a deposit, and money that only went out a withdrawal.
+function transferOf(tx: NormalizedTx, wallet: string, change: Change, plain: boolean): Movement {
+  const direction = change.delta > 0n ? "in" : "out";
+  const kind = direction === "in" ? "deposit" : "withdrawal";
+  return {
+    type: "transfer",
+    direction,
+    kind: plain ? kind : "other",
+    asset: assetOf(change),
+    counterparty: plain ? otherSideOf(tx, wallet, change) : null,
+  };
 }
 
 // The wallet's change per token. Native and wrapped SOL share the wSOL mint, so they become one.

@@ -148,7 +148,7 @@ describe("rebuildPosition", () => {
     expect(await resultOf("trade-2")).toBe(30n);
   });
 
-  test("a transfer without a known value costs nothing", async () => {
+  test("a transfer without a known value adds no cost, and no profit when it's sold", async () => {
     await moved(1, "in", 10n, null);
     await rebuild();
     expect(await saved()).toMatchObject({
@@ -156,6 +156,10 @@ describe("rebuildPosition", () => {
       costBasisMicro: 0n,
       lastTradeAt: null,
     });
+
+    await trade(2, "sell", 10n, 500n);
+    await rebuild();
+    expect(await saved()).toMatchObject({ quantityRaw: 0n, realizedPnlMicro: 0n });
   });
 
   test("selling everything and buying again starts the holding time again", async () => {

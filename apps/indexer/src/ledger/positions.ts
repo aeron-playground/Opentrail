@@ -62,32 +62,52 @@ export async function rebuildPosition(
 
 async function readLedger(tx: Transaction, userId: string, mint: string): Promise<LedgerRow[]> {
   const tradeRows = await tx
-    .select()
+    .select({
+      ...place(trades),
+      id: trades.id,
+      side: trades.side,
+      amount: trades.tokenAmountRaw,
+      value: trades.usdValueMicro,
+      realizedPnlMicro: trades.realizedPnlMicro,
+    })
     .from(trades)
     .where(and(eq(trades.userId, userId), eq(trades.tokenMint, mint)));
   const transferRows = await tx
-    .select()
+    .select({
+      ...place(transfers),
+      direction: transfers.direction,
+      amount: transfers.amountRaw,
+      value: transfers.usdValueMicro,
+    })
     .from(transfers)
     .where(and(eq(transfers.userId, userId), eq(transfers.mint, mint)));
   return [
     ...tradeRows.map((row): LedgerRow => {
       const event = {
         ...placeOf(row),
-        quantity: row.tokenAmountRaw,
+        quantity: row.amount,
         trade: { id: row.id, realizedPnlMicro: row.realizedPnlMicro },
       };
       return row.side === "buy"
-        ? { ...event, kind: "buy", cost: row.usdValueMicro }
-        : { ...event, kind: "sell", proceeds: row.usdValueMicro };
+        ? { ...event, kind: "buy", cost: row.value }
+        : { ...event, kind: "sell", proceeds: row.value };
     }),
     ...transferRows.map((row): LedgerRow => {
-      const event = { ...placeOf(row), quantity: row.amountRaw };
+      const event = { ...placeOf(row), quantity: row.amount };
       return row.direction === "in"
-        ? { ...event, kind: "transfer_in", value: row.usdValueMicro ?? 0n }
+        ? { ...event, kind: "transfer_in", value: row.value }
         : { ...event, kind: "transfer_out" };
     }),
   ];
 }
+
+// Only what the maths needs: a busy wallet has thousands of rows.
+const place = (table: typeof trades | typeof transfers) => ({
+  signature: table.signature,
+  slot: table.slot,
+  indexInBlock: table.indexInBlock,
+  blockTime: table.blockTime,
+});
 
 type Placed = { signature: string; slot: bigint; indexInBlock: number | null; blockTime: Date };
 
@@ -98,17 +118,22 @@ const placeOf = ({ signature, slot, indexInBlock, blockTime }: Placed) => ({
   blockTime,
 });
 
-// An older transaction that shows up late can change the result of every sale after it.
+// An older transaction that shows up late can change the result of every sale after it, so they
+// are all written at once: one by one takes seconds for a busy wallet.
 async function saveResults(tx: Transaction, steps: Step<LedgerRow>[]): Promise<boolean> {
-  let changed = false;
-  for (const { event, before, after } of steps) {
-    const realizedPnlMicro = after.realized - before.realized;
-    if (event.kind === "sell" && event.trade && event.trade.realizedPnlMicro !== realizedPnlMicro) {
-      await tx.update(trades).set({ realizedPnlMicro }).where(eq(trades.id, event.trade.id));
-      changed = true;
-    }
+  const changed = steps.flatMap(({ event, before, after }) => {
+    const result = after.realized - before.realized;
+    const isNew = event.kind === "sell" && event.trade && event.trade.realizedPnlMicro !== result;
+    // As strings: JSON has no bigint.
+    return isNew ? [{ id: event.trade?.id, result: result.toString() }] : [];
+  });
+  if (changed.length > 0) {
+    await tx.execute(sql`
+      update ${trades} set realized_pnl_micro = changed.result
+      from jsonb_to_recordset(${JSON.stringify(changed)}::jsonb) as changed(id uuid, result bigint)
+      where ${trades.id} = changed.id`);
   }
-  return changed;
+  return changed.length > 0;
 }
 
 // When the tokens held now, or held last, started coming in.
