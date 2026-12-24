@@ -7,6 +7,7 @@
     "api",
     "websocket-protocol",
     "pause-trading",
+    "rebuild-positions",
     "decisions"
   ]
 }

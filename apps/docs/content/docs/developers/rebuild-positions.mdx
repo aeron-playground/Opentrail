@@ -1,0 +1,43 @@
+---
+title: Rebuild positions
+description: How to check that every position matches the ledger, and how to repair the ones that don't.
+---
+
+A position says how much of a token someone holds, what it cost, and the result of what they sold.
+It's always worked out from every trade and transfer in the ledger, so it can be thrown away and
+made again. One command does that for everyone.
+
+## When to use it
+
+- After a change to how profit and loss is calculated.
+- After trades or transfers were corrected in the database by hand.
+- When a position looks wrong, to see whether it still matches the ledger.
+
+It can't find a transaction that never reached the ledger. It only compares positions with the
+trades and transfers that are there.
+
+## Check first
+
+```bash
+bun run --cwd apps/indexer rebuild-positions --check
+```
+
+This changes nothing. It lists every position that doesn't match, with the id of the user and the
+address of the token, and ends with code 1 if there are any.
+
+## Repair
+
+```bash
+bun run --cwd apps/indexer rebuild-positions
+```
+
+The wrong positions are repaired and listed. The right ones stay as they are.
+
+On a server, run it in the indexer's image, with the indexer's `DATABASE_URL`:
+
+```bash
+docker run --rm --env DATABASE_URL opentrail-indexer apps/indexer/src/rebuild-positions.ts --check
+```
+
+It's safe while the indexer runs. It takes one person at a time, so new trades wait for a moment and
+none gets lost.
