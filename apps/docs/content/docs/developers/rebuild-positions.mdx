@@ -23,7 +23,8 @@ bun run --cwd apps/indexer rebuild-positions --check
 ```
 
 This changes nothing. It lists every position that doesn't match, with the id of the user and the
-address of the token, and ends with code 1 if there are any.
+address of the token, and ends with code 1 if there are any. Code 2 means it couldn't finish, so it
+says nothing about the positions.
 
 ## Repair
 

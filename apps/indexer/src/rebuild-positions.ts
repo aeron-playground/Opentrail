@@ -6,7 +6,7 @@ import { rebuildAll } from "./ledger/rebuild-all";
 
 const USAGE = "Usage: rebuild-positions [--check]";
 
-/** Resolves to the exit code: 0 all right or repaired, 1 wrong positions found, 2 wrong usage. */
+/** Resolves to the exit code: 0 all right or repaired, 1 wrong positions found, 2 it couldn't run. */
 export async function run(
   args: string[],
   db: Database,
@@ -51,6 +51,6 @@ if (import.meta.main) {
   } catch (error) {
     // The message says what to fix; a stack trace would only bury it.
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    process.exitCode = 2;
   }
 }

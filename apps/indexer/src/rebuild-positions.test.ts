@@ -190,6 +190,21 @@ describe("rebuild-positions", () => {
     expect(mew?.quantityRaw).toBe(2n * 996_506_341n);
   });
 
+  test("a run that breaks ends with another code than wrong positions", async () => {
+    // Nothing listens on port 1, so the script can't reach its database.
+    const script = Bun.spawn(
+      [process.execPath, `${import.meta.dir}/rebuild-positions.ts`, "--check"],
+      {
+        env: { DATABASE_URL: "postgres://app:app@localhost:1/none" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(await script.exited).toBe(2);
+    expect(await new Response(script.stdout).text()).toBe("");
+    expect(await new Response(script.stderr).text()).not.toBe("");
+  });
+
   test("a problem on the way is an error, never 'all right'", async () => {
     // More dollars than the column can hold, once both are added up.
     await handle.db.update(trades).set({ usdValueMicro: 9_000_000_000_000_000_000n });
