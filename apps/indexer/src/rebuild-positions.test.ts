@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbHandle, positions, trades, transfers } from "@repo/db";
-import { createTestDb } from "@repo/db/testing";
+import { createDb, type DbHandle, positions, trades, transfers } from "@repo/db";
+import { createTestDb, testDatabaseUrl } from "@repo/db/testing";
 import { SOL, USDC } from "@repo/solana";
 import { and, asc, eq } from "drizzle-orm";
 import { normalizeRpcTransaction } from "./ingest/normalize-rpc";
@@ -159,6 +159,46 @@ describe("rebuild-positions", () => {
       .from(positions)
       .where(and(eq(positions.userId, seller), eq(positions.tokenMint, SOL.mint)));
     expect(after).toEqual(sol);
+  });
+
+  test("waits for a trade that is being saved, and doesn't undo it", async () => {
+    const again = {
+      ...normalizeRpcTransaction(await loadFixture("buy-with-usdc")),
+      signature: "made-up-second-buy",
+    };
+    const indexer = createDb(testDatabaseUrl("indexer"), { maxConnections: 1 });
+    const recorded = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    try {
+      const saving = indexer.db.transaction(async (tx) => {
+        await recordTransaction(tx, again);
+        recorded.resolve();
+        await finish.promise;
+      });
+      await recorded.promise;
+      const rebuilding = command();
+      // Long enough for the rebuild to reach the lock.
+      await Bun.sleep(200);
+      finish.resolve();
+      await saving;
+      expect((await rebuilding).output).toBe("4 positions checked, all of them right.");
+    } finally {
+      finish.resolve();
+      await indexer.close();
+    }
+    const [mew] = await handle.db.select().from(positions).where(eq(positions.tokenMint, MEW));
+    expect(mew?.quantityRaw).toBe(2n * 996_506_341n);
+  });
+
+  test("a problem on the way is an error, never 'all right'", async () => {
+    // More dollars than the column can hold, once both are added up.
+    await handle.db.update(trades).set({ usdValueMicro: 9_000_000_000_000_000_000n });
+    const [row] = await handle.db.select().from(trades).where(eq(trades.side, "buy"));
+    if (!row) throw new Error("the buy wasn't saved");
+    await handle.db.insert(trades).values({ ...row, id: undefined, signature: "made-up" });
+
+    await expect(command()).rejects.toThrow();
+    await expect(command("--check")).rejects.toThrow();
   });
 
   test("an empty ledger is fine", async () => {
