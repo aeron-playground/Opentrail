@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SOL, USDC } from "@repo/solana";
 import { loadFixture } from "../testing";
-import { type Asset, classify, type Movement } from "./classify";
+import { type Asset, classify, type Movement, type Worth } from "./classify";
 import { type NormalizedTx, normalizeRpcTransaction } from "./normalize-rpc";
 
 const fixture = async (name: string) => normalizeRpcTransaction(await loadFixture(name));
@@ -362,10 +362,10 @@ describe("classify on made-up cases", () => {
         sol: [[ME, -3n]],
       }),
       expected: [
-        transfer("out", "other", sol(3n)),
         transfer("out", "other", usdc(10n)),
         transfer("in", "other", a(5n)),
         transfer("in", "other", b(6n)),
+        transfer("out", "other", sol(3n)),
       ],
     },
     {
@@ -446,6 +446,141 @@ describe("classify on made-up cases", () => {
   });
 });
 
+// SOL at $190 and a token A at $0.50, as decimals of 9 and 6 would have it; B has no known price.
+const worth: Worth = ({ mint, amountRaw }) => {
+  if (mint === USDC.mint) return amountRaw;
+  if (mint === SOL.mint) return (amountRaw * 190n) / 1_000n;
+  return mint === "made-up-a" ? amountRaw / 2n : null;
+};
+
+describe("classify when we know what the amounts were worth", () => {
+  const dollars = (amount: number) => usdc(BigInt(Math.round(amount * 1_000_000)));
+  const a = (amount: number) => token("made-up-a", 6, BigInt(amount * 1_000_000));
+  const b = (amount: number) => token("made-up-b", 6, BigInt(amount * 1_000_000));
+  const lamports = (amount: number) => sol(BigInt(Math.round(amount * 1_000_000_000)));
+
+  // What moved for us, without a network fee: `out` left, `in` arrived.
+  function moved(out: Asset[], into: Asset[]): NormalizedTx {
+    const deltas = [...out.map((asset) => ({ ...asset, amountRaw: -asset.amountRaw })), ...into];
+    return madeUp({
+      tokens: deltas
+        .filter(({ mint }) => mint !== SOL.mint)
+        .map(({ mint, amountRaw }) => [ME, mint, amountRaw]),
+      sol: deltas.filter(({ mint }) => mint === SOL.mint).map(({ amountRaw }) => [ME, amountRaw]),
+    });
+  }
+
+  const cases: { name: string; tx: NormalizedTx; expected: Movement[] }[] = [
+    {
+      name: "$1,000 taken back from another app with a tip of 2 cents is a deposit",
+      tx: moved([lamports(0.0001)], [dollars(1_000)]),
+      expected: [
+        transfer("in", "deposit", dollars(1_000)),
+        transfer("out", "other", lamports(0.0001)),
+      ],
+    },
+    {
+      name: "a token taken back with a tip is a deposit, not a very cheap buy",
+      tx: moved([lamports(0.0001)], [a(1_000)]),
+      expected: [transfer("in", "deposit", a(1_000)), transfer("out", "other", lamports(0.0001))],
+    },
+    {
+      name: "a token sent away with a small refund of SOL is a withdrawal",
+      tx: moved([a(1_000)], [lamports(0.0015)]),
+      expected: [
+        transfer("out", "withdrawal", a(1_000)),
+        transfer("in", "other", lamports(0.0015)),
+      ],
+    },
+    {
+      name: "bought with SOL, and a fee of 50 cents in USDC: SOL is the price",
+      tx: moved([dollars(0.5), lamports(10)], [a(3_800)]),
+      expected: [
+        transfer("out", "other", dollars(0.5)),
+        sell(lamports(10), a(3_800)),
+        buy(a(3_800), lamports(10)),
+      ],
+    },
+    {
+      name: "the same for a token without a known price",
+      tx: moved([dollars(0.5), lamports(10)], [b(7)]),
+      expected: [
+        transfer("out", "other", dollars(0.5)),
+        sell(lamports(10), b(7)),
+        buy(b(7), lamports(10)),
+      ],
+    },
+    {
+      name: "sold for SOL, and 50 cents back in USDC: SOL is what it brought in",
+      tx: moved([a(3_800)], [dollars(0.5), lamports(10)]),
+      expected: [
+        transfer("in", "other", dollars(0.5)),
+        sell(a(3_800), lamports(10)),
+        buy(lamports(10), a(3_800)),
+      ],
+    },
+    {
+      name: "bought with USDC and a tip in SOL: USDC is the price",
+      tx: moved([dollars(5), lamports(0.001)], [a(10)]),
+      expected: [transfer("out", "other", lamports(0.001)), buy(a(10), dollars(5))],
+    },
+    {
+      name: "a bad trade that lost most of its value is still a trade",
+      tx: moved([dollars(100)], [a(20)]),
+      expected: [buy(a(20), dollars(100))],
+    },
+    {
+      name: "a trade far above the price is still a trade",
+      tx: moved([a(20)], [dollars(100)]),
+      expected: [sell(a(20), dollars(100))],
+    },
+    {
+      name: "more than ten times apart isn't",
+      tx: moved([dollars(100.01)], [a(20)]),
+      expected: [transfer("out", "withdrawal", dollars(100.01)), transfer("in", "other", a(20))],
+    },
+    {
+      name: "a token without a known price is never doubted",
+      tx: moved([lamports(0.0001)], [b(1_000_000)]),
+      expected: [sell(lamports(0.0001), b(1_000_000)), buy(b(1_000_000), lamports(0.0001))],
+    },
+    {
+      name: "several tokens on one side stay plain transfers, whatever they're worth",
+      tx: moved([dollars(10)], [a(10), b(5)]),
+      expected: [
+        transfer("out", "other", dollars(10)),
+        transfer("in", "other", a(10)),
+        transfer("in", "other", b(5)),
+      ],
+    },
+  ];
+  for (const { name, tx, expected } of cases) {
+    test(name, () => {
+      const movements = classify(tx, ME, worth);
+      expect(movements).toHaveLength(expected.length);
+      expect(movements).toEqual(expect.arrayContaining(expected));
+      expect(ledgerChanges(movements)).toEqual(balanceChanges(tx, ME));
+    });
+  }
+
+  test("names who sent a deposit that came with a tip", () => {
+    const tx = madeUp({
+      tokens: [
+        [ME, USDC.mint, 1_000_000_000n],
+        [OTHER, USDC.mint, -1_000_000_000n],
+      ],
+      sol: [
+        [ME, -100_000n],
+        ["made-up-tips", 100_000n],
+      ],
+    });
+    expect(classify(tx, ME, worth)).toEqual([
+      transfer("in", "deposit", dollars(1_000), OTHER),
+      transfer("out", "other", lamports(0.0001)),
+    ]);
+  });
+});
+
 // Per mint, what the balances say changed: SOL counts native and wrapped together.
 function balanceChanges(tx: NormalizedTx, wallet: string): Map<string, bigint> {
   const changes = new Map<string, bigint>();
@@ -501,6 +636,9 @@ describe("nothing gets lost: the rows add up to what the balances say", () => {
       return state % below;
     };
     const amount = () => BigInt(next(7) - 3);
+    // Very different prices, so that every way of reading a swap comes up.
+    const steep: Worth = ({ mint, amountRaw }) =>
+      mint === "made-up-b" ? null : amountRaw * (mint === SOL.mint ? 30n : 1n);
     for (let round = 0; round < 2_000; round++) {
       const tx = madeUp({
         payer: next(2) === 0 ? ME : OTHER,
@@ -518,6 +656,7 @@ describe("nothing gets lost: the rows add up to what the balances say", () => {
         ],
       });
       expect(ledgerChanges(classify(tx, ME))).toEqual(balanceChanges(tx, ME));
+      expect(ledgerChanges(classify(tx, ME, steep))).toEqual(balanceChanges(tx, ME));
     }
   });
 });
