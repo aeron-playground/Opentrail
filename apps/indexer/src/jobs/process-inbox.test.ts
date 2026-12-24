@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbHandle, transfers, users, webhookEvents } from "@repo/db";
+import { type DbHandle, trades, transfers, webhookEvents } from "@repo/db";
 import { createTestDb } from "@repo/db/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createInbox, type Inbox, MAX_ATTEMPTS } from "../inbox";
-import { capturedLogger, fakeSignature, insertUser, loadFixture } from "../testing";
+import { capturedLogger, clearLedger, fakeSignature, insertUser, loadFixture } from "../testing";
 import { processInboxJob } from "./process-inbox";
 
 // A real mainnet account from the fixture (public data). The user owning it is made up.
@@ -25,8 +25,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await handle.db.delete(webhookEvents);
-  await handle.db.delete(transfers);
-  await handle.db.delete(users);
+  await clearLedger(handle.db);
 });
 
 async function eventBySignature(signature: string) {
@@ -50,8 +49,38 @@ describe("processInboxJob", () => {
     expect(await handle.db.$count(transfers)).toBe(1);
     expect((await eventBySignature(USDC_SIGNATURE))?.processedAt).toBeInstanceOf(Date);
     expect(lines).toContainEqual(
-      expect.objectContaining({ msg: "deposits recorded", signature: USDC_SIGNATURE, deposits: 1 }),
+      expect.objectContaining({
+        msg: "ledger updated",
+        signature: USDC_SIGNATURE,
+        trades: 0,
+        transfers: 1,
+      }),
     );
+  });
+
+  test("a sale of tokens we never saw arrive is saved, with a warning and no amounts", async () => {
+    // The seller of the fixture, a real public account.
+    const seller = "m7VmSjdSN6isudY6PVRa7GuZbG8rPBpB2X2DGHR5awz";
+    await insertUser(handle.db, seller);
+    const payload = await loadFixture("sell-for-usdc");
+    const signature =
+      "2ZHF9uGCYeVPwveDgDTSjVYYzEQ3J6YJmb3MgfZLTJucFS56UY3wHN5FuBkx3GnaQiMpFVXH75q5i5qhuNp4wB2m";
+    await inbox.save("helius", [{ signature, payload }]);
+    const { logger, lines } = capturedLogger();
+
+    await processInboxJob({ inbox, logger }).run();
+
+    expect(await handle.db.$count(trades)).toBe(1);
+    const warning = lines.find((line) => line.level === "warn");
+    expect(warning).toMatchObject({
+      msg: "more left a wallet than the ledger knew about",
+      signature,
+      mints: [
+        "So11111111111111111111111111111111111111112",
+        "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+      ],
+    });
+    expect(JSON.stringify(lines)).not.toContain(seller);
   });
 
   test("tries a broken delivery on each run, then sets it aside, never blocking the next", async () => {
@@ -97,6 +126,28 @@ describe("processInboxJob", () => {
 
     expect(lines).toHaveLength(1);
     expect(JSON.stringify(lines)).not.toContain("accountKeys");
+  });
+
+  test("a save that fails names no wallet and no amount, in the log or the inbox", async () => {
+    await insertUser(handle.db, USDC_RECEIVER);
+    const payload = await loadFixture("transfer-usdc");
+    await inbox.save("helius", [{ signature: USDC_SIGNATURE, payload }]);
+    // The database refuses the row, whatever is in it.
+    await handle.db.execute(
+      sql`alter table transfers add constraint refuse_all check (amount_raw < 0) not valid`,
+    );
+    const { logger, lines } = capturedLogger();
+    try {
+      await processInboxJob({ inbox, logger }).run();
+    } finally {
+      await handle.db.execute(sql`alter table transfers drop constraint refuse_all`);
+    }
+
+    const written = JSON.stringify([lines, (await eventBySignature(USDC_SIGNATURE))?.lastError]);
+    // Still enough to know what went wrong.
+    expect(written).toContain("refuse_all");
+    expect(written).not.toContain(USDC_RECEIVER);
+    expect(written).not.toContain("50000000");
   });
 
   test("does nothing when the inbox is empty", async () => {
