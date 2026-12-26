@@ -55,6 +55,26 @@ describe("save", () => {
     expect(await inbox.save("helius", events)).toBe(0);
   });
 
+  test("text that Postgres can't keep doesn't cost its event, or the ones beside it", async () => {
+    // Any program can write such text into a transaction's logs: a zero, or half an emoji.
+    const [odd, fine] = [fakeSignature(), fakeSignature()];
+    const logs = ["Program log: a\u0000b", "half \ud83d", "whole \u{1f600}", "typed out: \\u0000"];
+    const payload = { ...fakeRawTransaction(odd), meta: { logMessages: logs, fee: 5_000 } };
+    const saved = await inbox.save("helius", [
+      { signature: odd, payload },
+      { signature: fine, payload: fakeRawTransaction(fine) },
+    ]);
+    expect(saved).toBe(2);
+    const row = (await inbox.nextPending(10)).find(({ signature }) => signature === odd);
+    expect(row?.payload).toEqual({
+      ...payload,
+      meta: {
+        logMessages: ["Program log: ab", "half \ufffd", "whole \u{1f600}", "typed out: \\u0000"],
+        fee: 5_000,
+      },
+    });
+  });
+
   test("saves nothing for an empty list", async () => {
     expect(await inbox.save("helius", [])).toBe(0);
   });

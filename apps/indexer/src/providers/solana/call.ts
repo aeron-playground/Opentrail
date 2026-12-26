@@ -11,6 +11,13 @@ export type SolanaOptions = {
   fetch?: (request: Request) => Promise<Response>;
 };
 
+/** The pause between two calls that a server's limits allow. */
+export function solanaCallGapMs(rpcUrl: string): number {
+  // Solana's public servers take 10 calls of one kind per window, and then answer 429.
+  // Helius' free plan allows 10 calls a second, and the API needs some of those too.
+  return new URL(rpcUrl).hostname.endsWith(".solana.com") ? 1_100 : 250;
+}
+
 /** Asks a Solana server one question, and checks the shape of its answer. */
 export type SolanaCall = <T>(method: string, params: unknown[], result: z.ZodType<T>) => Promise<T>;
 
