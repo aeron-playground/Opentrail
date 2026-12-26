@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.13](https://github.com/aeron-playground/Opentrail/compare/v0.0.12...v0.0.13) (2026-12-26)
+
+
+### Features
+
+* **db:** add the wallet checks table ([#179](https://github.com/aeron-playground/Opentrail/issues/179)) ([1e70cc1](https://github.com/aeron-playground/Opentrail/commit/1e70cc1adb6dd661eeae585070fd85ee1cdbd4a5))
+* **indexer:** find transactions that never reached us ([#181](https://github.com/aeron-playground/Opentrail/issues/181)) ([8b53d9e](https://github.com/aeron-playground/Opentrail/commit/8b53d9e6925ac0f394954792947a3212759c0872))
+* **indexer:** read holdings and history from solana ([#180](https://github.com/aeron-playground/Opentrail/issues/180)) ([2b0b501](https://github.com/aeron-playground/Opentrail/commit/2b0b5010d5efe824bc8aa7a690b3c17c19414402))
+* **indexer:** watch each wallet's usdc account too ([#182](https://github.com/aeron-playground/Opentrail/issues/182)) ([7e3545b](https://github.com/aeron-playground/Opentrail/commit/7e3545b357141ce10ccf99a0d49c9824afc2b2a3))
+
 ## [0.0.12](https://github.com/aeron-playground/Opentrail/compare/v0.0.11...v0.0.12) (2026-12-24)
 
 
