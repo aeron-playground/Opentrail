@@ -47,6 +47,7 @@ export {
   transfers,
 } from "./transfers";
 export { type NewUser, USER_STATUSES, type User, type UserStatus, users } from "./users";
+export { type NewWalletCheck, type WalletCheck, walletChecks } from "./wallet-checks";
 export {
   type NewWebhookEvent,
   WEBHOOK_PROVIDERS,

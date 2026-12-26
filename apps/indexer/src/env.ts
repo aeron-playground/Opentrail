@@ -21,7 +21,7 @@ const indexerEnvSchema = z
     JUPITER_API_KEY: optional,
     // Where GeckoTerminal answers; the public API when unset.
     GECKOTERMINAL_BASE_URL: optional.pipe(z.url({ protocol: /^https$/ }).optional()),
-    // The Solana server the token safety job reads mint authorities from. Solana's public one is
+    // The Solana server that says what wallets hold and who controls a token. Solana's public one is
     // fine for development; a provider's address carries its key, so it's never logged.
     SOLANA_RPC_URL: optional
       .pipe(z.url({ protocol: /^https?$/ }).optional())

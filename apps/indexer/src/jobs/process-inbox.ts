@@ -1,8 +1,8 @@
 import type { Logger } from "@repo/server";
-import { DrizzleQueryError } from "drizzle-orm";
 import { type Inbox, MAX_ATTEMPTS } from "../inbox";
 import { normalizeRpcTransaction } from "../ingest/normalize-rpc";
 import { type RecordResult, recordTransaction } from "../ingest/record";
+import { withoutValues } from "../lib/safe-error";
 import type { Job } from "./scheduler";
 
 // Deposits and trades should show up within a second or two of Helius delivering them.
@@ -59,9 +59,4 @@ function logSaved(logger: Logger, signature: string, saved: RecordResult | undef
     // Usually a deposit that is still on its way, or that never reached us.
     logger.warn({ signature, mints: gaps }, "more left a wallet than the ledger knew about");
   }
-}
-
-// A failed query lists every value it had, wallets and amounts too. What Postgres said is enough.
-function withoutValues(error: unknown): unknown {
-  return error instanceof DrizzleQueryError ? (error.cause ?? new Error("A query failed")) : error;
 }
