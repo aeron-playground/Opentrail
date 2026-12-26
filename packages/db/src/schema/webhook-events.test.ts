@@ -32,11 +32,15 @@ function newEvent(overrides: Partial<NewWebhookEvent> = {}): NewWebhookEvent {
   };
 }
 
-async function rawInsertError(provider: string, attempts: number): Promise<string | undefined> {
+async function rawInsertError(
+  provider: string,
+  attempts: number,
+  signature: string = crypto.randomUUID(),
+): Promise<string | undefined> {
   try {
     await handle.db.execute(sql`
       insert into webhook_events (id, provider, signature, payload, attempts)
-      values (${Bun.randomUUIDv7()}, ${provider}, ${crypto.randomUUID()}, '{}'::jsonb, ${attempts})
+      values (${Bun.randomUUIDv7()}, ${provider}, ${signature}, '{}'::jsonb, ${attempts})
     `);
     return undefined;
   } catch (error) {
@@ -79,10 +83,12 @@ describe("webhook_events", () => {
       .onConflictDoNothing()
       .returning();
     expect(repeated).toHaveLength(0);
+    expect(await rawInsertError("solana", 0, "same-signature")).toBeUndefined();
   });
 
   const checks: { name: string; provider: string; attempts: number; code?: string }[] = [
     { name: "a known provider", provider: "helius", attempts: 0 },
+    { name: "a transaction we fetched ourselves", provider: "solana", attempts: 0 },
     { name: "an unknown provider", provider: "other", attempts: 0, code: CHECK_VIOLATION },
     { name: "negative attempts", provider: "helius", attempts: -1, code: CHECK_VIOLATION },
   ];
