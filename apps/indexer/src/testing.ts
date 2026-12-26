@@ -10,6 +10,7 @@ import {
   trades,
   transfers,
   users,
+  walletChecks,
 } from "@repo/db";
 import { createLogger, type Logger } from "@repo/server";
 import type { Inbox } from "./inbox";
@@ -81,6 +82,7 @@ export async function insertUser(db: Database, walletAddress: string): Promise<s
 // Empties the ledger with its users, tokens and prices, in the order their links allow.
 export async function clearLedger(db: Database): Promise<void> {
   for (const table of [
+    walletChecks,
     positions,
     trades,
     transfers,

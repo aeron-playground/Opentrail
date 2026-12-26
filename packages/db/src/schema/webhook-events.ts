@@ -12,13 +12,14 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const WEBHOOK_PROVIDERS = ["helius"] as const;
+// "solana" marks a transaction we fetched ourselves, because no webhook brought it.
+export const WEBHOOK_PROVIDERS = ["helius", "solana"] as const;
 export type WebhookProvider = (typeof WEBHOOK_PROVIDERS)[number];
 
 const providerList = sql.raw(WEBHOOK_PROVIDERS.map((provider) => `'${provider}'`).join(", "));
 
-// The inbox for webhook deliveries: saved as they arrive, processed later by a job. One row per
-// transaction, so a delivery that arrives twice is stored once.
+// The inbox for transactions: saved as they arrive, processed later by a job. One row per provider
+// and transaction, so a delivery that arrives twice is stored once.
 export const webhookEvents = pgTable(
   "webhook_events",
   {

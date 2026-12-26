@@ -71,6 +71,13 @@
       "when": 1798131490575,
       "tag": "0009_create-trades-and-positions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798140961756,
+      "tag": "0010_create-wallet-checks",
+      "breakpoints": true
     }
   ]
 }

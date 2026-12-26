@@ -45,7 +45,13 @@ export function createInbox(db: Database): Inbox {
       }
       const saved = await db
         .insert(webhookEvents)
-        .values(events.map(({ signature, payload }) => ({ provider, signature, payload })))
+        .values(
+          events.map(({ signature, payload }) => ({
+            provider,
+            signature,
+            payload: withStorableText(payload),
+          })),
+        )
         .onConflictDoNothing()
         .returning({ id: webhookEvents.id });
       return saved.length;
@@ -120,4 +126,14 @@ export function createInbox(db: Database): Inbox {
       return deleted.length;
     },
   };
+}
+
+// Postgres refuses a zero character and half an emoji in JSON, and with them the whole batch.
+// Any program can write those into its logs, which the ledger doesn't read.
+function withStorableText(payload: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(payload, (_key, value: unknown) =>
+      typeof value === "string" ? value.replaceAll("\0", "").toWellFormed() : value,
+    ),
+  );
 }
